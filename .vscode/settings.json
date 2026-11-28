@@ -1,0 +1,28 @@
+{
+    "gradle.nestedProjects": [
+        "android"
+    ],
+    "java.import.exclusions": [
+        "**/node_modules/**",
+        "**/.metadata/**",
+        "**/archetype-resources/**",
+        "**/META-INF/maven/**",
+        "**/build/**",
+        "**/submodules/**",
+        "**/.dart_tool/**",
+        "**/ios/**",
+        "**/macos/**"
+    ],
+    "search.exclude": {
+        "**/build/**": true,
+        "**/.dart_tool/**": true,
+        "**/android/.gradle/**": true,
+        "**/android/app/.cxx/**": true
+    },
+    "files.watcherExclude": {
+        "**/build/**": true,
+        "**/.dart_tool/**": true,
+        "**/android/.gradle/**": true,
+        "**/android/app/.cxx/**": true
+    }
+}
