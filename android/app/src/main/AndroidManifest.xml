@@ -102,7 +102,7 @@
                 <data android:host="*"/>
                 <data android:pathPattern=".*\\.pdf"/>
             </intent-filter>
-            <!-- Plain text, Markdown, JSON and saved web pages (local files
+            <!-- Plain text, Markdown, JSON, XML and saved web pages (local files
                  only: with a MIME type and no scheme, a filter matches
                  content: and file: addresses, never a web link). -->
             <intent-filter>
@@ -113,8 +113,12 @@
                 <data android:mimeType="text/markdown"/>
                 <data android:mimeType="text/x-markdown"/>
                 <data android:mimeType="application/json"/>
+                <data android:mimeType="text/xml"/>
+                <data android:mimeType="application/xml"/>
                 <data android:mimeType="text/html"/>
                 <data android:mimeType="application/xhtml+xml"/>
+                <data android:mimeType="multipart/related"/>
+                <data android:mimeType="application/x-mimearchive"/>
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW"/>
@@ -122,13 +126,23 @@
                 <data android:scheme="file"/>
                 <data android:host="*"/>
                 <data android:pathPattern=".*\\.txt"/>
+                <data android:pathPattern=".*\\.text"/>
                 <data android:pathPattern=".*\\.md"/>
+                <data android:pathPattern=".*\\.markdown"/>
                 <data android:pathPattern=".*\\.json"/>
+                <data android:pathPattern=".*\\.xml"/>
                 <data android:pathPattern=".*\\.log"/>
                 <data android:pathPattern=".*\\.html"/>
                 <data android:pathPattern=".*\\.htm"/>
+                <data android:pathPattern=".*\\.xhtml"/>
+                <data android:pathPattern=".*\\.mht"/>
+                <data android:pathPattern=".*\\.mhtml"/>
+                <data android:pathPattern=".*\\.yaml"/>
+                <data android:pathPattern=".*\\.yml"/>
+                <data android:pathPattern=".*\\.ini"/>
+                <data android:pathPattern=".*\\.toml"/>
             </intent-filter>
-            <!-- Spreadsheets: Excel, OpenDocument, CSV and TSV. -->
+            <!-- Spreadsheets: Excel, OpenDocument, WPS, CSV and TSV. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW"/>
                 <category android:name="android.intent.category.DEFAULT"/>
@@ -136,9 +150,19 @@
                 <data android:mimeType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"/>
                 <data android:mimeType="application/vnd.openxmlformats-officedocument.spreadsheetml.template"/>
                 <data android:mimeType="application/vnd.ms-excel.sheet.macroEnabled.12"/>
+                <data android:mimeType="application/vnd.ms-excel.template.macroEnabled.12"/>
                 <data android:mimeType="application/vnd.oasis.opendocument.spreadsheet"/>
+                <data android:mimeType="application/vnd.oasis.opendocument.spreadsheet-template"/>
                 <data android:mimeType="application/vnd.oasis.opendocument.spreadsheet-flat-xml"/>
                 <data android:mimeType="application/vnd.ms-excel"/>
+                <data android:mimeType="application/excel"/>
+                <data android:mimeType="application/x-excel"/>
+                <data android:mimeType="application/x-msexcel"/>
+                <data android:mimeType="application/msexcel"/>
+                <data android:mimeType="application/wps-office.et"/>
+                <data android:mimeType="application/wps-office.ett"/>
+                <data android:mimeType="application/wps-office.xls"/>
+                <data android:mimeType="application/wps-office.xlsx"/>
                 <data android:mimeType="text/csv"/>
                 <data android:mimeType="text/comma-separated-values"/>
                 <data android:mimeType="application/csv"/>
@@ -151,11 +175,18 @@
                 <data android:host="*"/>
                 <data android:pathPattern=".*\\.xlsx"/>
                 <data android:pathPattern=".*\\.xlsm"/>
+                <data android:pathPattern=".*\\.xltx"/>
+                <data android:pathPattern=".*\\.xltm"/>
                 <data android:pathPattern=".*\\.xls"/>
+                <data android:pathPattern=".*\\.xlt"/>
+                <data android:pathPattern=".*\\.et"/>
+                <data android:pathPattern=".*\\.ett"/>
                 <data android:pathPattern=".*\\.ods"/>
+                <data android:pathPattern=".*\\.ots"/>
                 <data android:pathPattern=".*\\.fods"/>
                 <data android:pathPattern=".*\\.csv"/>
                 <data android:pathPattern=".*\\.tsv"/>
+                <data android:pathPattern=".*\\.tab"/>
             </intent-filter>
             <!-- Word documents. -->
             <intent-filter>
@@ -172,7 +203,11 @@
                 <data android:mimeType="application/rtf"/>
                 <data android:mimeType="text/rtf"/>
                 <data android:mimeType="application/msword"/>
+                <data android:mimeType="application/vnd.ms-works"/>
                 <data android:mimeType="application/wps-office.wps"/>
+                <data android:mimeType="application/wps-office.wpt"/>
+                <data android:mimeType="application/wps-office.doc"/>
+                <data android:mimeType="application/wps-office.docx"/>
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW"/>
@@ -182,11 +217,15 @@
                 <data android:pathPattern=".*\\.docx"/>
                 <data android:pathPattern=".*\\.docm"/>
                 <data android:pathPattern=".*\\.dotx"/>
+                <data android:pathPattern=".*\\.dotm"/>
                 <data android:pathPattern=".*\\.odt"/>
+                <data android:pathPattern=".*\\.ott"/>
                 <data android:pathPattern=".*\\.fodt"/>
                 <data android:pathPattern=".*\\.rtf"/>
                 <data android:pathPattern=".*\\.doc"/>
+                <data android:pathPattern=".*\\.dot"/>
                 <data android:pathPattern=".*\\.wps"/>
+                <data android:pathPattern=".*\\.wpt"/>
             </intent-filter>
             <!-- PowerPoint presentations. -->
             <intent-filter>
@@ -204,6 +243,9 @@
                 <data android:mimeType="application/vnd.oasis.opendocument.presentation-flat-xml"/>
                 <data android:mimeType="application/vnd.ms-powerpoint"/>
                 <data android:mimeType="application/wps-office.dps"/>
+                <data android:mimeType="application/wps-office.dpt"/>
+                <data android:mimeType="application/wps-office.ppt"/>
+                <data android:mimeType="application/wps-office.pptx"/>
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW"/>
@@ -213,12 +255,17 @@
                 <data android:pathPattern=".*\\.pptx"/>
                 <data android:pathPattern=".*\\.pptm"/>
                 <data android:pathPattern=".*\\.ppsx"/>
+                <data android:pathPattern=".*\\.ppsm"/>
                 <data android:pathPattern=".*\\.potx"/>
+                <data android:pathPattern=".*\\.potm"/>
                 <data android:pathPattern=".*\\.odp"/>
+                <data android:pathPattern=".*\\.otp"/>
                 <data android:pathPattern=".*\\.fodp"/>
                 <data android:pathPattern=".*\\.ppt"/>
                 <data android:pathPattern=".*\\.pps"/>
+                <data android:pathPattern=".*\\.pot"/>
                 <data android:pathPattern=".*\\.dps"/>
+                <data android:pathPattern=".*\\.dpt"/>
             </intent-filter>
             <!-- Archives: ZIP, TAR and gzip (.tar.gz too). -->
             <intent-filter>
@@ -231,6 +278,8 @@
                 <data android:mimeType="application/x-gzip"/>
                 <data android:mimeType="application/x-tar"/>
                 <data android:mimeType="application/x-compressed-tar"/>
+                <data android:mimeType="application/x-tgz"/>
+                <data android:mimeType="application/tar+gzip"/>
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW"/>

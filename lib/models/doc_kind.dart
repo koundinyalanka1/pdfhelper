@@ -78,8 +78,8 @@ enum DocKind {
 
   /// Extensions of kinds DocHelper opens only in some formats.
   static const Set<String> _openableSheetExtensions = {
-    'xlsx', 'xlsm', 'xltx', 'xltm', 'ods', 'ots', 'fods', 'csv', 'tsv', 'xls',
-    'xlt', 'et', 'ett',
+    'xlsx', 'xlsm', 'xltx', 'xltm', 'ods', 'ots', 'fods', 'csv', 'tsv', 'tab',
+    'xls', 'xlt', 'et', 'ett',
   };
 
   static const Set<String> _openableWordExtensions = {
@@ -93,7 +93,8 @@ enum DocKind {
   };
 
   static const Set<String> _openableImageExtensions = {
-    'jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'heic', 'heif',
+    'jpg', 'jpeg', 'jpe', 'jfif', 'png', 'webp', 'gif', 'bmp', 'dib', 'heic',
+    'heif', 'avif', 'tif', 'tiff', 'ico',
   };
 
   /// 7-Zip and RAR are archives DocHelper cannot unpack: those offer
@@ -138,8 +139,8 @@ enum DocKind {
     'xlsx': DocKind.sheet, 'xlsm': DocKind.sheet, 'xltx': DocKind.sheet,
     'xltm': DocKind.sheet, 'xls': DocKind.sheet, 'xlt': DocKind.sheet,
     'ods': DocKind.sheet, 'ots': DocKind.sheet, 'fods': DocKind.sheet,
-    'csv': DocKind.sheet, 'tsv': DocKind.sheet, 'et': DocKind.sheet,
-    'ett': DocKind.sheet,
+    'csv': DocKind.sheet, 'tsv': DocKind.sheet, 'tab': DocKind.sheet,
+    'et': DocKind.sheet, 'ett': DocKind.sheet,
     // Presentations: PowerPoint, OpenDocument, WPS Presentation.
     'pptx': DocKind.slides, 'pptm': DocKind.slides, 'ppsx': DocKind.slides,
     'ppsm': DocKind.slides, 'potx': DocKind.slides, 'potm': DocKind.slides,
@@ -150,6 +151,7 @@ enum DocKind {
     'txt': DocKind.text, 'text': DocKind.text, 'log': DocKind.text,
     'md': DocKind.text, 'markdown': DocKind.text, 'json': DocKind.text,
     'xml': DocKind.text, 'html': DocKind.text, 'htm': DocKind.text,
+    'xhtml': DocKind.text, 'mht': DocKind.text, 'mhtml': DocKind.text,
     'css': DocKind.text, 'js': DocKind.text, 'ts': DocKind.text,
     'ini': DocKind.text, 'cfg': DocKind.text, 'conf': DocKind.text,
     'yaml': DocKind.text, 'yml': DocKind.text, 'toml': DocKind.text,
@@ -161,9 +163,11 @@ enum DocKind {
     'swift': DocKind.text, 'sql': DocKind.text, 'tex': DocKind.text,
     'nfo': DocKind.text, 'vcf': DocKind.text, 'ics': DocKind.text,
     // Images.
-    'jpg': DocKind.image, 'jpeg': DocKind.image, 'png': DocKind.image,
-    'webp': DocKind.image, 'gif': DocKind.image, 'bmp': DocKind.image,
-    'heic': DocKind.image, 'heif': DocKind.image,
+    'jpg': DocKind.image, 'jpeg': DocKind.image, 'jpe': DocKind.image,
+    'jfif': DocKind.image, 'png': DocKind.image, 'webp': DocKind.image,
+    'gif': DocKind.image, 'bmp': DocKind.image, 'dib': DocKind.image,
+    'heic': DocKind.image, 'heif': DocKind.image, 'avif': DocKind.image,
+    'tif': DocKind.image, 'tiff': DocKind.image, 'ico': DocKind.image,
     // Archives. A name ending `.tar.gz` has the extension `gz`.
     'zip': DocKind.archive, '7z': DocKind.archive, 'rar': DocKind.archive,
     'tar': DocKind.archive, 'gz': DocKind.archive, 'tgz': DocKind.archive,
@@ -239,7 +243,7 @@ enum DocKind {
       // OOXML, ODF and plain ZIP all start this way.
       return switch (byName) {
         DocKind.word || DocKind.sheet || DocKind.slides => byName,
-        _ => DocKind.archive,
+        _ => _sniffZipPackage(head) ?? DocKind.archive,
       };
     }
     if (startsWith(const [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1])) {
@@ -249,15 +253,133 @@ enum DocKind {
         _ => null,
       };
     }
-    if (startsWith('{\\rtf'.codeUnits)) return DocKind.word;
+    if (_startsWithRtf(head)) return DocKind.word;
     if (startsWith(const [0xFF, 0xD8, 0xFF]) ||
         startsWith(const [0x89, 0x50, 0x4E, 0x47]) ||
         startsWith('GIF8'.codeUnits) ||
         (startsWith('RIFF'.codeUnits) && _at(head, 8, 'WEBP'.codeUnits)) ||
-        _looksLikeBmp(head)) {
+        _looksLikeBmp(head) ||
+        startsWith(const [0x49, 0x49, 0x2A, 0x00]) ||
+        startsWith(const [0x4D, 0x4D, 0x00, 0x2A]) ||
+        startsWith(const [0x00, 0x00, 0x01, 0x00]) ||
+        _looksLikeIsoBmffImage(head)) {
       return DocKind.image;
     }
-    return _sniffFlatOpenDocument(head, byName);
+    return _sniffFlatOpenDocument(head, byName) ?? _sniffOfficeMarkup(head);
+  }
+
+  /// Whether [head] looks like plain text (UTF-8, UTF-16 or single-byte text)
+  /// rather than binary data. Used as a last resort for extensionless files.
+  static bool looksLikePlainText(List<int> head) {
+    if (head.isEmpty) return false;
+    if (_at(head, 0, const [0xEF, 0xBB, 0xBF]) ||
+        _at(head, 0, const [0xFF, 0xFE]) ||
+        _at(head, 0, const [0xFE, 0xFF])) {
+      return true;
+    }
+    final limit = head.length < 4096 ? head.length : 4096;
+    var control = 0;
+    for (var i = 0; i < limit; i++) {
+      final b = head[i];
+      if (b == 0) return false;
+      if (b < 0x20 && b != 0x09 && b != 0x0A && b != 0x0D && b != 0x0C) {
+        control++;
+      }
+    }
+    return control * 50 < limit;
+  }
+
+  static bool _startsWithRtf(List<int> head) {
+    var i = _at(head, 0, const [0xEF, 0xBB, 0xBF]) ? 3 : 0;
+    while (i < head.length &&
+        (head[i] == 0x20 ||
+            head[i] == 0x09 ||
+            head[i] == 0x0A ||
+            head[i] == 0x0D)) {
+      i++;
+    }
+    return _at(head, i, '{\\rtf'.codeUnits);
+  }
+
+  static bool _looksLikeIsoBmffImage(List<int> head) {
+    if (head.length < 12 || !_at(head, 4, 'ftyp'.codeUnits)) return false;
+    final brand = String.fromCharCodes(head, 8, 12);
+    return const {
+      'heic',
+      'heix',
+      'hevc',
+      'hevx',
+      'mif1',
+      'msf1',
+      'avif',
+      'avis',
+    }.contains(brand);
+  }
+
+  /// Tell ODF and OOXML packages apart from ordinary ZIP archives when the
+  /// file name does not settle it.
+  static DocKind? _sniffZipPackage(List<int> head) {
+    final limit = head.length < 8192 ? head.length : 8192;
+    if (limit < 30) return null;
+    final ascii = String.fromCharCodes(head, 0, limit);
+    if (ascii.contains('application/vnd.oasis.opendocument.text')) {
+      return DocKind.word;
+    }
+    if (ascii.contains('application/vnd.oasis.opendocument.spreadsheet')) {
+      return DocKind.sheet;
+    }
+    if (ascii.contains('application/vnd.oasis.opendocument.presentation')) {
+      return DocKind.slides;
+    }
+    if (ascii.contains('word/document.xml') || ascii.contains('word/')) {
+      return DocKind.word;
+    }
+    if (ascii.contains('xl/workbook.xml') || ascii.contains('xl/')) {
+      return DocKind.sheet;
+    }
+    if (ascii.contains('ppt/presentation.xml') || ascii.contains('ppt/')) {
+      return DocKind.slides;
+    }
+    return null;
+  }
+
+  /// Office HTML, MHTML and Office 2003 XML exports that explicitly declare
+  /// Microsoft Excel or Word namespaces/progids. Plain HTML and generic XML
+  /// return null.
+  static DocKind? _sniffOfficeMarkup(List<int> head) {
+    final limit = head.length < 16384 ? head.length : 16384;
+    if (limit < 16) return null;
+    final String sample;
+    if (_at(head, 0, const [0xFF, 0xFE]) || _at(head, 0, const [0xFE, 0xFF])) {
+      final le = head[0] == 0xFF;
+      final codes = <int>[];
+      for (var i = 2; i + 1 < limit; i += 2) {
+        final unit = le
+            ? (head[i] | (head[i + 1] << 8))
+            : ((head[i] << 8) | head[i + 1]);
+        if (unit < 0x80) codes.add(unit);
+      }
+      sample = String.fromCharCodes(codes).toLowerCase();
+    } else {
+      sample = String.fromCharCodes(head, 0, limit).toLowerCase();
+    }
+    if (sample.contains('urn:schemas-microsoft-com:office:excel') ||
+        sample.contains('urn:schemas-microsoft-com:office:spreadsheet') ||
+        sample.contains('progid="excel.sheet"') ||
+        sample.contains("progid='excel.sheet'") ||
+        sample.contains('progid=excel.sheet') ||
+        sample.contains('<x:excelworkbook')) {
+      return DocKind.sheet;
+    }
+    if (sample.contains('urn:schemas-microsoft-com:office:word') ||
+        sample.contains('schemas.microsoft.com/office/word/2003/wordml') ||
+        sample.contains('progid="word.document"') ||
+        sample.contains("progid='word.document'") ||
+        sample.contains('progid=word.document') ||
+        sample.contains('<w:worddocument')) {
+      return DocKind.word;
+    }
+    return null;
   }
 
   /// Whether [head] holds [magic] at [offset].
@@ -388,6 +510,8 @@ enum DocKind {
       'dotm': 'application/vnd.ms-word.template.macroEnabled.12',
       'doc': 'application/msword',
       'dot': 'application/msword',
+      'wps': 'application/wps-office.wps',
+      'wpt': 'application/wps-office.wpt',
       'odt': 'application/vnd.oasis.opendocument.text',
       'ott': 'application/vnd.oasis.opendocument.text-template',
       'fodt': 'application/vnd.oasis.opendocument.text-flat-xml',
@@ -400,11 +524,14 @@ enum DocKind {
       'xltm': 'application/vnd.ms-excel.template.macroEnabled.12',
       'xls': 'application/vnd.ms-excel',
       'xlt': 'application/vnd.ms-excel',
+      'et': 'application/wps-office.et',
+      'ett': 'application/wps-office.ett',
       'ods': 'application/vnd.oasis.opendocument.spreadsheet',
       'ots': 'application/vnd.oasis.opendocument.spreadsheet-template',
       'fods': 'application/vnd.oasis.opendocument.spreadsheet-flat-xml',
       'csv': 'text/csv',
       'tsv': 'text/tab-separated-values',
+      'tab': 'text/tab-separated-values',
       'pptx':
           'application/vnd.openxmlformats-officedocument.presentationml.presentation',
       'pptm': 'application/vnd.ms-powerpoint.presentation.macroEnabled.12',
@@ -417,6 +544,8 @@ enum DocKind {
       'ppt': 'application/vnd.ms-powerpoint',
       'pps': 'application/vnd.ms-powerpoint',
       'pot': 'application/vnd.ms-powerpoint',
+      'dps': 'application/wps-office.dps',
+      'dpt': 'application/wps-office.dpt',
       'odp': 'application/vnd.oasis.opendocument.presentation',
       'otp': 'application/vnd.oasis.opendocument.presentation-template',
       'fodp': 'application/vnd.oasis.opendocument.presentation-flat-xml',
@@ -426,14 +555,24 @@ enum DocKind {
       'xml': 'text/xml',
       'html': 'text/html',
       'htm': 'text/html',
+      'xhtml': 'application/xhtml+xml',
+      'mht': 'multipart/related',
+      'mhtml': 'multipart/related',
       'jpg': 'image/jpeg',
       'jpeg': 'image/jpeg',
+      'jpe': 'image/jpeg',
+      'jfif': 'image/jpeg',
       'png': 'image/png',
       'webp': 'image/webp',
       'gif': 'image/gif',
       'bmp': 'image/bmp',
+      'dib': 'image/bmp',
       'heic': 'image/heic',
       'heif': 'image/heif',
+      'avif': 'image/avif',
+      'tif': 'image/tiff',
+      'tiff': 'image/tiff',
+      'ico': 'image/x-icon',
       'zip': 'application/zip',
       'tar': 'application/x-tar',
       'gz': 'application/gzip',

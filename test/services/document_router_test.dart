@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pdfhelper/models/doc_kind.dart';
 import 'package:pdfhelper/providers/theme_provider.dart';
 import 'package:pdfhelper/screens/archive_screen.dart';
 import 'package:pdfhelper/screens/document_editor_screen.dart';
@@ -74,6 +75,10 @@ void main() {
         'f.bmp',
         'g.heic',
         'h.heif',
+        'i.avif',
+        'j.jfif',
+        'k.tiff',
+        'l.ico',
       ], ImageViewerScreen);
     });
 
@@ -192,5 +197,35 @@ void main() {
       await pumpOpener(tester, '${root.path}/notes.txt');
       expect(AdsService.instance.completedOperationCount, before + 1);
     });
+
+    testWidgets(
+      'Excel HTML opens in SheetEditorScreen even as .html or without an extension',
+      (tester) async {
+        const excelHtml =
+            '<html xmlns:o="urn:schemas-microsoft-com:office:office" '
+            'xmlns:x="urn:schemas-microsoft-com:office:excel">'
+            '<body><table><tr><td>1</td></tr></table></body></html>';
+        final asHtml = File('${root.path}/pendency.html')
+          ..writeAsStringSync(excelHtml);
+        final noExt = File('${root.path}/pendency_export')
+          ..writeAsStringSync(excelHtml);
+        final plainHtml = File('${root.path}/page.html')
+          ..writeAsStringSync('<html><body><h1>Hello</h1></body></html>');
+        final readme = File('${root.path}/README')
+          ..writeAsStringSync('Plain notes without extension\n');
+        final unnamedPdf = File('${root.path}/download_1')
+          ..writeAsStringSync('%PDF-1.7\n');
+
+        expect(await DocumentRouter.resolveKind(asHtml.path), DocKind.sheet);
+        expect(await DocumentRouter.resolveKind(noExt.path), DocKind.sheet);
+        expect(await DocumentRouter.resolveKind(plainHtml.path), DocKind.text);
+        expect(await DocumentRouter.resolveKind(readme.path), DocKind.text);
+        expect(await DocumentRouter.resolveKind(unnamedPdf.path), DocKind.pdf);
+
+        expect(externalDocumentScreen(asHtml.path), isA<SheetEditorScreen>());
+        expect(externalDocumentScreen(noExt.path), isA<SheetEditorScreen>());
+        expect(externalDocumentScreen(plainHtml.path), isA<TextEditorScreen>());
+      },
+    );
   });
 }

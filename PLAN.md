@@ -1435,6 +1435,27 @@ match:
     tests and the editor accessibility tests (88); `flutter analyze`
     clean.
 
+- **2026-11-28 (broad format opening & Office HTML/XML exports).**
+  - `flutter_sheet_core` (`cedb391`): pure-Rust HTML/MHTML spreadsheet
+    reader (with CSS styles, `colspan`/`rowspan` merges, auto column
+    widths, bounded limits), Excel 2003 SpreadsheetML XML reader, and
+    delimited-text CSV/TSV fallback for `.xls`/`.xlt`/`.et`/`.ett`
+    (all saved non-destructively as `.xlsx`); `.ots` format detection.
+  - `flutter_word_core` (`fc1992d`): pure-Rust HTML/MHTML and Word 2003
+    XML (WordprocessingML) readers saved as `.docx`, plus leading-whitespace
+    trimming before `{\rtf`.
+  - `flutter_slide_core` (`4592472`): fixed ODP content-sniffing typo
+    (`application/vnd.oasis.opendocument`).
+  - App & Android: aligned `DocKind`, `DocumentRouter` (content sniffing
+    for extensionless/unknown files and Office HTML/XML),
+    `AndroidManifest.xml`, and `MainActivity.kt` (missing advertised
+    extensions/MIME types, encrypted OOXML and HTML-fallback intents,
+    full `content://` header sniffing).
+  - Checked: Rust engine tests (`doc_common` 196, `sheet` 102, `word` 39,
+    `slide` 38), 105 Flutter format/screen/router tests, debug APK built
+    and verified with `scripts/check_android_native.py` (6 engines, 3 ABIs,
+    16 KB alignment).
+
 ## State at hand-off (2026-10-19)
 
 - **Code.** Wave 1 and everything before it is committed and pushed: the

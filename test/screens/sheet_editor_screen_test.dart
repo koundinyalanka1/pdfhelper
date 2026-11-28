@@ -424,6 +424,79 @@ void main() {
     expect(note, 'paid');
     expect(File(path).readAsBytesSync(), original);
   }, skip: !available);
+
+  testWidgets('an HTML Excel report saved as .xls opens, edits and saves as .xlsx', (
+    tester,
+  ) async {
+    final rows = StringBuffer()
+      ..write(
+        '<html xmlns:o="urn:schemas-microsoft-com:office:office" '
+        'xmlns:x="urn:schemas-microsoft-com:office:excel">'
+        '<head><meta charset="UTF-8"></head><body><table>'
+        '<tr><td colspan="4" style="font-weight:bold;font-size:14px">'
+        'QR Code Placing Pendency Data - Mandal Level Office</td></tr>'
+        '<tr><th style="background:#103d89;color:#fff;border:1px solid #999">S.No</th>'
+        '<th style="background:#103d89;color:#fff;border:1px solid #999">Department Name</th>'
+        '<th style="background:#103d89;color:#fff;border:1px solid #999">Location Level Name</th>'
+        '<th style="background:#103d89;color:#fff;border:1px solid #999">OrgUnit Name</th></tr>',
+      );
+    for (var i = 1; i <= 86; i++) {
+      rows.write(
+        '<tr><td style="border:1px solid #ccc">$i</td>'
+        '<td style="border:1px solid #ccc">Intermediate Education Department</td>'
+        '<td style="border:1px solid #ccc">Mandal Level Office</td>'
+        '<td style="border:1px solid #ccc">Govt Junior College $i</td></tr>',
+      );
+    }
+    rows.write('</table></body></html>');
+    final original = rows.toString();
+    final path = '${root.path}/pendency.xls';
+    File(path).writeAsStringSync(original);
+
+    await tester.pumpWidget(app(SheetEditorScreen(path: path)));
+    await flush(tester);
+
+    expect(
+      find.textContaining(
+        'This file is an HTML spreadsheet. '
+        'It will be saved as an Excel workbook (.xlsx).',
+      ),
+      findsOneWidget,
+    );
+
+    // Edit cell A3 (row 2, col 0) and save as a new .xlsx copy.
+    await tapCell(tester, 2, 0);
+    expect(find.text('A3'), findsOneWidget);
+    await tester.tap(find.byType(TextField).first);
+    await tester.pump();
+    await tester.enterText(find.byType(TextField).first, '999');
+    await tester.testTextInput.receiveAction(TextInputAction.newline);
+    await tester.pump();
+    await tester.tap(find.byTooltip('Cancel'));
+    await tester.pump();
+
+    await tester.tap(find.text('Save'));
+    await tester.pump();
+    await until(tester, find.text('Save'));
+
+    final saved = File('${root.path}/documents/Edited/pendency.xlsx');
+    expect(saved.existsSync(), isTrue);
+    late String title;
+    late String editedCell;
+    late String lastRowOrg;
+    await tester.runAsync(() async {
+      final book = await SheetCore.open(saved.path);
+      title = book.cell(0, 0, 0).text;
+      editedCell = book.cell(0, 2, 0).text;
+      lastRowOrg = book.cell(0, 87, 3).text;
+      book.close();
+    });
+    expect(title, 'QR Code Placing Pendency Data - Mandal Level Office');
+    expect(editedCell, '999');
+    expect(lastRowOrg, 'Govt Junior College 86');
+    // The original .xls is never modified.
+    expect(File(path).readAsStringSync(), original);
+  }, skip: !available);
 }
 
 Future<void> saveBook(SheetBook book, String path) async {

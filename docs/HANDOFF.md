@@ -330,6 +330,18 @@ inside each engine on `main` first (one plain sentence each, see
   content in `DocLook.onPaper` (a light theme and dark ink). Swatches use
   `AppColors.swatchBorder`. The light theme shows files' colours as they
   are.
+- **Broad format opening & Office HTML/XML exports (2026-11-28):**
+  `sheet_core` (`cedb391`) now reads HTML/MHTML spreadsheet exports (such
+  as web-portal `.xls` tables with inline/`<style>` CSS and merges),
+  Excel 2003 SpreadsheetML XML, and CSV/TSV saved as `.xls` (all imported
+  non-destructively, saved as `.xlsx`). `word_core` (`fc1992d`) now reads
+  HTML/MHTML and Word 2003 XML saved as `.doc`/`.xml`/`.html`, plus
+  whitespace-prefixed RTF. `slide_core` (`4592472`) fixed the
+  `application/vnd.oasis.opendocument` ODP content-detection typo.
+  `DocKind`, `DocumentRouter`, `AndroidManifest.xml`, and `MainActivity.kt`
+  now cover all advertised extensions/MIME types (including WPS `.et`,
+  `.avif`/`.jfif`/`.tiff`/`.ico`, `.xml`/`.mht`, encrypted OOXML intents,
+  and full `content://` header sniffing).
 
 ## What to do next, in order
 

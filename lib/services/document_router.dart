@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:open_file/open_file.dart';
 import 'package:share_plus/share_plus.dart';
@@ -23,10 +24,16 @@ class DocumentRouter {
 
   /// The screen that opens [path], or null when DocHelper cannot open its
   /// kind or format yet (7-Zip and RAR archives, for example).
-  static Widget? screenFor(String path, {String? title, String password = ''}) {
+  static Widget? screenFor(
+    String path, {
+    String? title,
+    String password = '',
+    DocKind? kindOverride,
+  }) {
     final name = title ?? documentDisplayName(path);
-    if (!DocKind.canOpenPath(path)) return null;
-    return switch (DocKind.ofPath(path)) {
+    final kind = kindOverride ?? (DocKind.canOpenPath(path) ? DocKind.ofPath(path) : null);
+    if (kind == null || !kind.canOpen) return null;
+    return switch (kind) {
       DocKind.pdf => PdfViewerScreen(
         pdfPath: path,
         title: name,
@@ -42,6 +49,73 @@ class DocumentRouter {
     };
   }
 
+  /// Markup extensions whose content may actually be an Office document
+  /// (Excel HTML, SpreadsheetML 2003, Word HTML/XML, flat OpenDocument).
+  static const Set<String> _sniffableMarkupExtensions = {
+    'html',
+    'htm',
+    'xhtml',
+    'xml',
+    'mht',
+    'mhtml',
+  };
+
+  /// Archives we recognise by extension as unsupported, so they are not
+  /// misrouted when inspecting content.
+  static const Set<String> _unsupportedExtensions = {'7z', 'rar'};
+
+  static List<int>? _readHeadSync(String path) {
+    try {
+      final file = File(path);
+      if (!file.existsSync()) return null;
+      final raf = file.openSync();
+      try {
+        return raf.readSync(16 * 1024);
+      } finally {
+        raf.closeSync();
+      }
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static DocKind? _kindFromHead(String path, List<int>? head) {
+    final ext = DocKind.extensionOf(path);
+    if (_unsupportedExtensions.contains(ext)) return null;
+    final canByExt = DocKind.canOpenPath(path);
+    final byExt = DocKind.ofPath(path);
+    if (canByExt && !_sniffableMarkupExtensions.contains(ext)) return byExt;
+    if (head != null && head.isNotEmpty) {
+      final sniffed = DocKind.sniff(head, name: path);
+      if (sniffed != null && sniffed.canOpen) {
+        // For HTML/XML/MHTML, only override Text when content explicitly
+        // identifies an Office document (Excel HTML, Word HTML/XML, flat ODF).
+        if (!canByExt ||
+            sniffed == DocKind.sheet ||
+            sniffed == DocKind.word ||
+            sniffed == DocKind.slides) {
+          return sniffed;
+        }
+      }
+      if (!canByExt && ext.isEmpty && DocKind.looksLikePlainText(head)) {
+        return DocKind.text;
+      }
+    }
+    return canByExt ? byExt : null;
+  }
+
+  /// Resolves the best screen kind for [path], peeking at the file's header
+  /// for extensionless/unknown files and Office HTML/XML exports.
+  static Future<DocKind?> resolveKind(String path) async {
+    final ext = DocKind.extensionOf(path);
+    if (_unsupportedExtensions.contains(ext)) return null;
+    final canByExt = DocKind.canOpenPath(path);
+    if (canByExt && !_sniffableMarkupExtensions.contains(ext)) {
+      return DocKind.ofPath(path);
+    }
+    return _kindFromHead(path, _readHeadSync(path));
+  }
+
   /// Open [path] on top of the current route. Kinds without a screen get a
   /// sheet offering another app instead.
   static Future<void> open(
@@ -50,7 +124,9 @@ class DocumentRouter {
     String? title,
     String password = '',
   }) async {
-    final kind = DocKind.ofPath(path);
+    final resolved = await resolveKind(path);
+    if (!context.mounted) return;
+    final kind = resolved ?? DocKind.ofPath(path);
     final ext = DocKind.extensionOf(path);
     unawaited(
       AnalyticsService.instance.logDocOpened(
@@ -59,7 +135,9 @@ class DocumentRouter {
       ),
     );
 
-    final screen = screenFor(path, title: title, password: password);
+    final screen = resolved == null
+        ? null
+        : screenFor(path, title: title, password: password, kindOverride: resolved);
     if (screen == null) {
       await showUnsupportedFileSheet(context, path);
       return;
@@ -256,14 +334,22 @@ class UnsupportedDocumentScreen extends StatelessWidget {
 
 /// The screen for a document handed over by another app.
 Widget externalDocumentScreen(String path) {
-  final kind = DocKind.ofPath(path);
   final ext = DocKind.extensionOf(path);
+  final needsSniff =
+      !DocKind.canOpenPath(path) ||
+      DocumentRouter._sniffableMarkupExtensions.contains(ext);
+  final resolved = needsSniff
+      ? DocumentRouter._kindFromHead(path, DocumentRouter._readHeadSync(path))
+      : (DocKind.canOpenPath(path) ? DocKind.ofPath(path) : null);
+  final kind = resolved ?? DocKind.ofPath(path);
   unawaited(
     AnalyticsService.instance.logDocOpened(
       kind: kind,
       extension: ext,
     ),
   );
-  return DocumentRouter.screenFor(path) ??
+  return (resolved == null
+          ? null
+          : DocumentRouter.screenFor(path, kindOverride: resolved)) ??
       UnsupportedDocumentScreen(path: path);
 }

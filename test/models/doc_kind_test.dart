@@ -61,9 +61,10 @@ void main() {
   test('which files DocHelper opens itself', () {
     for (final name in [
       'a.pdf', 'a.txt', 'a.docx', 'a.doc', 'a.wps', 'a.fodt', 'a.xlsx',
-      'a.xls', 'a.fods', 'a.pptx', 'a.ppt', 'a.FODP', 'a.jpg', 'a.jpeg',
-      'a.png', 'a.webp', 'a.gif', 'a.bmp', 'a.heic', 'a.heif', 'a.zip',
-      'a.tar', 'a.gz', 'a.tgz', 'backup.tar.gz',
+      'a.xls', 'a.fods', 'a.tab', 'a.pptx', 'a.ppt', 'a.FODP', 'a.jpg',
+      'a.jpeg', 'a.jfif', 'a.png', 'a.webp', 'a.gif', 'a.bmp', 'a.heic',
+      'a.heif', 'a.avif', 'a.tiff', 'a.ico', 'a.xhtml', 'a.mht', 'a.mhtml',
+      'a.zip', 'a.tar', 'a.gz', 'a.tgz', 'backup.tar.gz',
     ]) {
       expect(DocKind.canOpenPath(name), isTrue, reason: name);
     }
@@ -294,6 +295,55 @@ void main() {
     for (final MapEntry(key: name, value: type) in types.entries) {
       expect(DocKind.mimeTypeOf(name), type, reason: name);
     }
+  });
+
+  test('content settles Office HTML, Office XML 2003, OOXML/ODF ZIPs and AVIF/HEIC', () {
+    final excelHtml = utf8.encode(
+      '<html xmlns:o="urn:schemas-microsoft-com:office:office" '
+      'xmlns:x="urn:schemas-microsoft-com:office:excel"><body><table></table></body></html>',
+    );
+    expect(DocKind.sniff(excelHtml), DocKind.sheet);
+    expect(DocKind.sniff(excelHtml, name: 'report.html'), DocKind.sheet);
+
+    final sheetXml = utf8.encode(
+      '<?xml version="1.0"?><?mso-application progid="Excel.Sheet"?>'
+      '<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"/>',
+    );
+    expect(DocKind.sniff(sheetXml), DocKind.sheet);
+
+    final wordHtml = utf8.encode(
+      '<html xmlns:w="urn:schemas-microsoft-com:office:word"><body><p>Hi</p></body></html>',
+    );
+    expect(DocKind.sniff(wordHtml), DocKind.word);
+
+    final wordXml = utf8.encode(
+      '<?xml version="1.0"?><w:wordDocument xmlns:w="http://schemas.microsoft.com/office/word/2003/wordml"/>',
+    );
+    expect(DocKind.sniff(wordXml), DocKind.word);
+
+    // Leading whitespace before RTF.
+    expect(DocKind.sniff(utf8.encode('  \n{\\rtf1\\ansi Hi}')), DocKind.word);
+
+    // ODF and OOXML ZIP packages without an Office extension.
+    final odpZip = [
+      0x50, 0x4B, 0x03, 0x04, ...List.filled(26, 0),
+      ...'mimetypeapplication/vnd.oasis.opendocument.presentation'.codeUnits,
+    ];
+    expect(DocKind.sniff(odpZip), DocKind.slides);
+    final docxZip = [
+      0x50, 0x4B, 0x03, 0x04, ...List.filled(26, 0),
+      ...'word/document.xml'.codeUnits,
+    ];
+    expect(DocKind.sniff(docxZip), DocKind.word);
+
+    // HEIC / AVIF ISO BMFF headers and TIFF.
+    final avif = [0, 0, 0, 0x18, ...'ftypavif'.codeUnits, 0, 0, 0, 0];
+    expect(DocKind.sniff(avif), DocKind.image);
+    final tiff = [0x49, 0x49, 0x2A, 0x00, 0x08, 0, 0, 0];
+    expect(DocKind.sniff(tiff), DocKind.image);
+
+    expect(DocKind.looksLikePlainText(utf8.encode('Hello world\nLine 2\n')), isTrue);
+    expect(DocKind.looksLikePlainText([0x7F, 0x45, 0x4C, 0x46, 0x00, 0x02]), isFalse);
   });
 
   test('display names strip Open-with prefixes and fall back by kind', () {
