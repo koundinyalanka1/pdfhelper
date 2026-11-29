@@ -5,20 +5,32 @@ import 'package:flutter/services.dart';
 
 import '../ai/ai_model.dart';
 import '../ai/ai_service.dart';
+import '../models/doc_kind.dart';
 import '../providers/theme_provider.dart';
+import '../services/document_router.dart';
 import 'ai_models_screen.dart';
 
-/// Ask questions about one PDF, entirely on device.
+/// On-device AI assistant powered by Gemma 4 E2B (LiteRT-LM) + DocHelper's
+/// native Rust engines + optional keyless web search.
 ///
-/// The pipeline is retrieval-augmented on purpose: a small on-device model has
-/// a tiny context window, so the document is chunked by the native core, the
-/// question retrieves only the passages that matter, and the answer cites the
-/// pages it came from. Nothing leaves the phone.
+/// Works in two modes:
+/// - **Document mode** (`pdfPath` / `documentPath` provided): summarizes,
+///   answers questions, and edits any PDF, Word, Excel, PowerPoint, Text, or
+///   Archive file.
+/// - **Assistant mode** (no path): multilingual chat, document discovery,
+///   creating/editing files with Rust tools, and optional internet search.
 class AiScreen extends StatefulWidget {
-  const AiScreen({super.key, required this.pdfPath, this.password = ''});
+  const AiScreen({
+    super.key,
+    String? pdfPath,
+    String? documentPath,
+    this.password = '',
+  }) : documentPath = documentPath ?? pdfPath;
 
-  final String pdfPath;
+  final String? documentPath;
   final String password;
+
+  bool get hasDocument => documentPath != null && documentPath!.isNotEmpty;
 
   @override
   State<AiScreen> createState() => _AiScreenState();
@@ -33,12 +45,11 @@ class _AiScreenState extends State<AiScreen> {
 
   bool _isPreparing = true;
   bool _isGenerating = false;
-  String _status = 'Opening document…';
+  bool _webSearchEnabled = false;
+  String _status = 'Starting AI…';
   String? _error;
   Completer<void>? _cancel;
 
-  /// Theme colours, assigned at the top of [build] rather than read
-  /// through a `context.watch()` getter — see [AppColors.of].
   AppColors _colors = AppColors(false);
 
   @override
@@ -58,13 +69,18 @@ class _AiScreenState extends State<AiScreen> {
 
   Future<void> _prepare() async {
     try {
-      await AiService.instance.openDocument(
-        widget.pdfPath,
-        password: widget.password,
-        onProgress: (stage) {
-          if (mounted) setState(() => _status = stage);
-        },
-      );
+      if (widget.hasDocument) {
+        await AiService.instance.openDocument(
+          widget.documentPath!,
+          password: widget.password,
+          onProgress: (stage) {
+            if (mounted) setState(() => _status = stage);
+          },
+        );
+      } else {
+        AiService.instance.closeDocument();
+        await AiService.instance.ensureModel();
+      }
       if (mounted) setState(() => _isPreparing = false);
     } on AiException catch (e) {
       if (mounted) {
@@ -77,7 +93,7 @@ class _AiScreenState extends State<AiScreen> {
       if (mounted) {
         setState(() {
           _isPreparing = false;
-          _error = 'Could not read this document: $e';
+          _error = 'Could not prepare AI: $e';
         });
       }
     }
@@ -89,15 +105,19 @@ class _AiScreenState extends State<AiScreen> {
     if (!summarize && trimmed.isEmpty) return;
 
     _controller.clear();
-    final answer = AiMessage(role: AiRole.assistant, text: '', isStreaming: true);
+    final answer = AiMessage(
+      role: AiRole.assistant,
+      text: '',
+      tools: <AiToolRecord>[],
+      isStreaming: true,
+    );
     setState(() {
-      if (!summarize) {
-        _messages.add(AiMessage(role: AiRole.user, text: trimmed));
-      } else {
-        _messages.add(
-          AiMessage(role: AiRole.user, text: 'Summarize this document'),
-        );
-      }
+      _messages.add(
+        AiMessage(
+          role: AiRole.user,
+          text: summarize ? 'Summarize this document' : trimmed,
+        ),
+      );
       _messages.add(answer);
       _isGenerating = true;
     });
@@ -107,16 +127,29 @@ class _AiScreenState extends State<AiScreen> {
     _cancel = cancel;
 
     try {
-      final stream = summarize
-          ? AiService.instance.summarize(
-              cancelled: cancel.future,
-              onCitations: (c) => answer.citations = c,
-            )
-          : AiService.instance.ask(
-              trimmed,
-              cancelled: cancel.future,
-              onCitations: (c) => answer.citations = c,
-            );
+      final Stream<String> stream;
+      if (summarize && widget.hasDocument) {
+        stream = AiService.instance.summarize(
+          cancelled: cancel.future,
+          onCitations: (c) => answer.citations = c,
+        );
+      } else {
+        stream = AiService.instance.sendMessage(
+          trimmed,
+          enableWebSearch: _webSearchEnabled,
+          cancelled: cancel.future,
+          onCitations: (c) => answer.citations = c,
+          onToolUpdate: (tool) {
+            if (!mounted) return;
+            setState(() {
+              if (!answer.tools.contains(tool)) {
+                answer.tools = [...answer.tools, tool];
+              }
+            });
+            _scrollToEnd();
+          },
+        );
+      }
 
       await for (final text in stream) {
         if (!mounted) return;
@@ -143,6 +176,31 @@ class _AiScreenState extends State<AiScreen> {
     if (!(_cancel?.isCompleted ?? true)) _cancel!.complete();
   }
 
+  Future<void> _newChat() async {
+    if (_isGenerating) _stop();
+    await AiService.instance.resetConversation();
+    if (mounted) {
+      setState(() => _messages.clear());
+    }
+  }
+
+  Future<void> _openModels() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const AiModelsScreen()),
+    );
+    try {
+      await AiService.instance.ensureModel(reload: true);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not load model: $e')),
+        );
+      }
+    }
+    if (mounted) setState(() {});
+  }
+
   void _scrollToEnd() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!_scrollController.hasClients) return;
@@ -157,6 +215,13 @@ class _AiScreenState extends State<AiScreen> {
   @override
   Widget build(BuildContext context) {
     _colors = AppColors.of(context);
+    final docKind = widget.hasDocument
+        ? DocKind.ofPath(widget.documentPath!)
+        : null;
+    final title = docKind != null
+        ? 'Ask this ${docKind.label}'
+        : 'DocHelper AI';
+
     return Scaffold(
       backgroundColor: _colors.background,
       appBar: AppBar(
@@ -164,23 +229,34 @@ class _AiScreenState extends State<AiScreen> {
         elevation: 0,
         iconTheme: IconThemeData(color: _colors.textPrimary),
         title: Text(
-          'Ask this PDF',
+          title,
           style: TextStyle(color: _colors.textPrimary, fontSize: 17),
         ),
         actions: [
           IconButton(
+            tooltip: _webSearchEnabled
+                ? 'Web search on (tap for offline)'
+                : 'Web search off (tap to enable)',
+            icon: Icon(
+              _webSearchEnabled ? Icons.public_rounded : Icons.public_off_rounded,
+            ),
+            color: _webSearchEnabled ? _accent : _colors.textSecondary,
+            onPressed: () {
+              setState(() => _webSearchEnabled = !_webSearchEnabled);
+            },
+          ),
+          if (_messages.isNotEmpty)
+            IconButton(
+              tooltip: 'New chat',
+              icon: const Icon(Icons.refresh_rounded),
+              color: _colors.textSecondary,
+              onPressed: _newChat,
+            ),
+          IconButton(
             tooltip: 'AI model',
             icon: const Icon(Icons.memory_rounded),
             color: _colors.textSecondary,
-            onPressed: () async {
-              await Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const AiModelsScreen()),
-              );
-              // The user may have switched models while they were in there.
-              await AiService.instance.ensureModel(reload: true);
-              if (mounted) setState(() {});
-            },
+            onPressed: _openModels,
           ),
         ],
       ),
@@ -198,32 +274,37 @@ class _AiScreenState extends State<AiScreen> {
     final service = AiService.instance;
     final index = service.index;
     final fallback = service.isUsingFallbackModel;
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      color: (fallback ? Colors.orange : _accent).withValues(alpha: 0.1),
-      child: Row(
-        children: [
-          Icon(
-            fallback ? Icons.info_outline_rounded : Icons.memory_rounded,
-            size: 15,
-            color: fallback ? Colors.orange : _accent,
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              fallback
-                  ? 'No model loaded — answers quote the document directly. '
-                        'Tap the chip to add one.'
-                  : '${service.model.descriptor.name} · '
-                        '${index?.chunks.length ?? 0} passages indexed',
-              style: TextStyle(
-                fontSize: 11.5,
-                color: fallback ? Colors.orange.shade800 : _accent,
+    final modeTag = _webSearchEnabled ? ' · Web search ON' : ' · Offline';
+    return InkWell(
+      onTap: fallback ? _openModels : null,
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        color: (fallback ? Colors.orange : _accent).withValues(alpha: 0.1),
+        child: Row(
+          children: [
+            Icon(
+              fallback ? Icons.download_rounded : Icons.memory_rounded,
+              size: 15,
+              color: fallback ? Colors.orange : _accent,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                fallback
+                    ? 'Built-in fallback active — tap to download Gemma 4 E2B '
+                          'for multilingual chat & document editing$modeTag'
+                    : '${service.model.descriptor.name}'
+                          '${index != null ? ' · ${index.chunks.length} passages' : ''}'
+                          '$modeTag',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: fallback ? Colors.orange.shade800 : _accent,
+                ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -296,7 +377,7 @@ class _AiScreenState extends State<AiScreen> {
         ),
         const SizedBox(height: 16),
         Text(
-          index?.title ?? 'This document',
+          index?.title ?? 'DocHelper AI Assistant',
           textAlign: TextAlign.center,
           style: TextStyle(
             color: _colors.textPrimary,
@@ -306,24 +387,28 @@ class _AiScreenState extends State<AiScreen> {
         ),
         const SizedBox(height: 6),
         Text(
-          '${index?.pageCount ?? 0} pages · ${index?.chunks.length ?? 0} passages · '
-          'answered on this device',
+          index != null
+              ? '${index.pageCount} sections · ${index.chunks.length} passages · '
+                    'powered by Gemma 4 & Rust engines'
+              : 'Chat in any language, summarize & edit documents, or enable web search',
           textAlign: TextAlign.center,
           style: TextStyle(color: _colors.textTertiary, fontSize: 12.5),
         ),
-        const SizedBox(height: 28),
-        FilledButton.icon(
-          onPressed: () => _send('', summarize: true),
-          icon: const Icon(Icons.summarize_rounded, size: 18),
-          label: const Text('Summarize the document'),
-          style: FilledButton.styleFrom(
-            backgroundColor: _accent,
-            minimumSize: const Size.fromHeight(46),
+        const SizedBox(height: 24),
+        if (widget.hasDocument) ...[
+          FilledButton.icon(
+            onPressed: () => _send('', summarize: true),
+            icon: const Icon(Icons.summarize_rounded, size: 18),
+            label: const Text('Summarize the document'),
+            style: FilledButton.styleFrom(
+              backgroundColor: _accent,
+              minimumSize: const Size.fromHeight(46),
+            ),
           ),
-        ),
-        const SizedBox(height: 20),
+          const SizedBox(height: 20),
+        ],
         Text(
-          'Or ask something',
+          widget.hasDocument ? 'Or ask or edit' : 'Try asking',
           style: TextStyle(color: _colors.textSecondary, fontSize: 13),
         ),
         const SizedBox(height: 10),
@@ -369,9 +454,19 @@ class _AiScreenState extends State<AiScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (!isUser && message.tools.isNotEmpty) ...[
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final t in message.tools) _buildToolPill(t),
+                ],
+              ),
+              const SizedBox(height: 8),
+            ],
             SelectableText(
               message.text.isEmpty && message.isStreaming
-                  ? 'Thinking…'
+                  ? (message.tools.isNotEmpty ? 'Running tools…' : 'Thinking…')
                   : message.text,
               style: TextStyle(
                 color: isUser ? Colors.white : _colors.textPrimary,
@@ -435,6 +530,59 @@ class _AiScreenState extends State<AiScreen> {
     );
   }
 
+  Widget _buildToolPill(AiToolRecord tool) {
+    final running = tool.ok == null;
+    final ok = tool.ok == true;
+    final savedPath = ok ? tool.savedPath : null;
+    final color = running
+        ? _accent
+        : (ok ? Colors.green.shade600 : Colors.red.shade600);
+    final pill = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            running
+                ? Icons.build_rounded
+                : (ok ? Icons.check_circle_outline : Icons.error_outline),
+            size: 12,
+            color: color,
+          ),
+          const SizedBox(width: 4),
+          Flexible(
+            child: Text(
+              tool.summary.isEmpty ? tool.name : '${tool.name}: ${tool.summary}',
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: color,
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          if (savedPath != null && savedPath.isNotEmpty) ...[
+            const SizedBox(width: 4),
+            Icon(Icons.open_in_new_rounded, size: 12, color: color),
+          ],
+        ],
+      ),
+    );
+    if (savedPath == null || savedPath.isEmpty) return pill;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: () => DocumentRouter.open(context, savedPath),
+        child: pill,
+      ),
+    );
+  }
+
   Widget _buildComposer() {
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
@@ -453,7 +601,9 @@ class _AiScreenState extends State<AiScreen> {
                 maxLines: 4,
                 style: TextStyle(color: _colors.textPrimary, fontSize: 14),
                 decoration: InputDecoration(
-                  hintText: 'Ask about this document…',
+                  hintText: widget.hasDocument
+                      ? 'Ask or edit this document…'
+                      : 'Ask anything, edit a file, or search the web…',
                   hintStyle: TextStyle(color: _colors.textTertiary),
                   filled: true,
                   fillColor: _colors.background,

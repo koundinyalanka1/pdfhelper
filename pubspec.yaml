@@ -79,6 +79,8 @@ dependencies:
 
   # AdMob (using Google's official test IDs in development)
   google_mobile_ads: ^9.2.0
+  flutter_edge_ai: ^2.8.0
+  flutter_edge_ai_litertlm: ^1.22.1
 
 dev_dependencies:
   flutter_test:

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'ai/litert_ai_model.dart';
 import 'screens/home_screen.dart';
 import 'screens/splash_screen.dart';
 import 'providers/theme_provider.dart';
@@ -49,6 +50,7 @@ void main() async {
   unawaited(EngineBackups.enable());
   unawaited(EngineBackups.setMemoryBudgets());
   unawaited(EngineBackups.removeStaleTempFiles());
+  unawaited(LiteRtGemmaRuntime.initialize());
 }
 
 final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();

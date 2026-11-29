@@ -969,6 +969,17 @@ class _LibraryScreenState extends State<LibraryScreen>
                   ),
                 );
               }),
+              if (Features.ai &&
+                  entry.kind != DocKind.image &&
+                  entry.kind != DocKind.other)
+                _action(ctx, Icons.auto_awesome_rounded, 'Ask AI', () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => AiScreen(documentPath: entry.path),
+                    ),
+                  );
+                }),
               if (entry.kind == DocKind.pdf) ..._pdfActions(ctx, entry),
               Divider(color: _colors.divider, height: 20),
               _action(
@@ -1001,13 +1012,6 @@ class _LibraryScreenState extends State<LibraryScreen>
   List<Widget> _pdfActions(BuildContext ctx, LibraryEntry entry) {
     return [
       Divider(color: _colors.divider, height: 20),
-      if (Features.ai)
-        _action(ctx, Icons.auto_awesome_rounded, 'Ask AI', () {
-          Navigator.push(
-            context,
-            MaterialPageRoute(builder: (_) => AiScreen(pdfPath: entry.path)),
-          );
-        }),
       _action(ctx, Icons.dashboard_customize_rounded, 'Organize pages', () {
         Navigator.push(
           context,

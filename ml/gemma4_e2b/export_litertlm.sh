@@ -21,6 +21,8 @@
 
 set -euo pipefail
 
+export PATH="$HOME/.local/bin:$PATH"
+
 # -----------------------------------------------------------------------------
 # 1. Paths (defaults to A: drive via WSL2 /mnt/a/gemma4_e2b when present)
 # -----------------------------------------------------------------------------
@@ -37,13 +39,17 @@ fi
 MODEL_DIR="${MODEL_DIR:-$WORK_DIR/checkpoints/stage1_merged_bf16}"
 
 EXPORT_DIR="${EXPORT_DIR:-$WORK_DIR/exports/gemma-4-E2B-dochelper-litertlm}"
+OUTPUT_NAME="${OUTPUT_NAME:-dochelper-gemma4-e2b-v1.litertlm}"
+MODEL_VERSION="${MODEL_VERSION:-1.0.0}"
 
 # Quantization recipe:
-#   - dynamic_wi4_afp32 : 4-bit weights + dynamic FP32 activations (best match for
-#                         google/gemma-4-E2B-it-qat-q4_0-unquantized + Stage 2 QAT;
-#                         minimizes unified mobile RAM footprint).
-#   - dynamic_wi8_afp32 : litert-torch default (8-bit weights; ~2x larger bundle).
-QUANT_RECIPE="${QUANT_RECIPE:-dynamic_wi4_afp32}"
+#   - dynamic_wi4b32_afp32 : Blockwise (group size 32) 4-bit weights + dynamic
+#                            FP32 activations. Exact match for Google's Gemma 4
+#                            E2B q4_0 QAT checkpoint and litert-torch's built-in
+#                            gemma4 default. (Avoid channelwise dynamic_wi4_afp32,
+#                            which litert-torch warns can degrade small LLMs.)
+#   - dynamic_wi8_afp32    : 8-bit weights (~2x larger bundle).
+QUANT_RECIPE="${QUANT_RECIPE:-dynamic_wi4b32_afp32}"
 
 # Official LiteRT-LM-compatible Jinja template override.
 # CRITICAL CAVEAT: Gemma 4's stock HF chat_template.jinja uses Python `.get()` map
@@ -52,6 +58,9 @@ JINJA_OVERRIDE="${JINJA_OVERRIDE:-litert-community/gemma-4-E2B-it-litert-lm}"
 
 # Optional on-demand mobile vision encoder (requires LiteRT-LM mobile SDK >= 0.11.0).
 ENABLE_VISION="${ENABLE_VISION:-0}"
+
+# Optional Converter V2 + meta-device weight streaming (requires tf-nightly).
+USE_V2="${USE_V2:-0}"
 
 # Optional MTP drafter bundling from official litert-community Gemma 4 E2B artifact.
 BUNDLE_OFFICIAL_MTP="${BUNDLE_OFFICIAL_MTP:-0}"
@@ -96,25 +105,42 @@ if [[ "$SKIP_EXPORT" != "1" ]]; then
 
   EXPORT_CMD=(
     litert-torch export_hf
-    "--model=$MODEL_DIR"
+    "$MODEL_DIR"
     "--output_dir=$EXPORT_DIR"
     "--quantization_recipe=$QUANT_RECIPE"
-    "--externalize_embedder"
+    "--externalize_embedder=True"
     "--jinja_chat_template_override=$JINJA_OVERRIDE"
+    "--sampler_temperature=1.0"
+    "--sampler_top_k=64"
+    "--sampler_top_p=0.95"
   )
 
   if [[ "$ENABLE_VISION" == "1" ]]; then
-    if [[ ! -f "$MODEL_DIR/preprocessor_config.json" ]]; then
-      echo "ERROR: ENABLE_VISION=1 requires preprocessor_config.json in $MODEL_DIR." >&2
-      echo "Ensure AutoProcessor.save_pretrained(...) ran during merge / QAT export." >&2
+    if [[ ! -f "$MODEL_DIR/preprocessor_config.json" && ! -f "$MODEL_DIR/processor_config.json" ]]; then
+      echo "ERROR: ENABLE_VISION=1 requires preprocessor_config.json or processor_config.json in $MODEL_DIR." >&2
+      echo "Ensure AutoProcessor.save_pretrained(...) ran during merge." >&2
       exit 1
     fi
     # Bundles the vision projection + image encoder as a separate on-demand section
     # (remains unloaded on mobile until an image input is passed).
-    # NOTE: Multi-signature vision encoder requires LiteRT-LM SDK >= 0.11.0 on Android/iOS.
+    # NOTE: Multi-signature vision encoder requires LiteRT-LM SDK >= 0.11.0 on Android/iOS
+    # (DocHelper ships flutter_edge_ai_litertlm 1.22.1 / native LiteRT-LM v0.20.0).
     EXPORT_CMD+=(
       "--task=image_text_to_text"
-      "--export_vision_encoder"
+      "--export_vision_encoder=True"
+    )
+  else
+    # Explicit text_generation keeps audio + vision encoders out of the mobile bundle
+    # (otherwise litert-torch's gemma4 extension defaults to task=multimodal_lm).
+    EXPORT_CMD+=(
+      "--task=text_generation"
+    )
+  fi
+
+  if [[ "$USE_V2" == "1" ]]; then
+    EXPORT_CMD+=(
+      "--use_v2=True"
+      "--delete_in_memory_params=True"
     )
   fi
 
@@ -124,13 +150,89 @@ if [[ "$SKIP_EXPORT" != "1" ]]; then
   "${EXPORT_CMD[@]}"
 fi
 
-# Locate exported .litertlm bundle
-LITERTLM_FILE="$(find "$EXPORT_DIR" -maxdepth 2 -name '*.litertlm' | head -n 1 || true)"
-if [[ -z "$LITERTLM_FILE" || ! -f "$LITERTLM_FILE" ]]; then
+# Locate exported .litertlm bundle and standardize its release filename
+RAW_LITERTLM_FILE="$(find "$EXPORT_DIR" -maxdepth 2 -name '*.litertlm' | head -n 1 || true)"
+if [[ -z "$RAW_LITERTLM_FILE" || ! -f "$RAW_LITERTLM_FILE" ]]; then
   echo "ERROR: No .litertlm bundle found under $EXPORT_DIR." >&2
   exit 1
 fi
-echo "==> Exported bundle: $LITERTLM_FILE ($(du -h "$LITERTLM_FILE" | awk '{print $1}'))"
+LITERTLM_FILE="$EXPORT_DIR/$OUTPUT_NAME"
+if [[ "$RAW_LITERTLM_FILE" != "$LITERTLM_FILE" ]]; then
+  mv -f "$RAW_LITERTLM_FILE" "$LITERTLM_FILE"
+fi
+
+# Ensure LlmMetadata explicitly sets supports_function_calling=true,
+# supports_thinking=true, sampler_params, and fallback prompt_templates
+# (litert-torch-nightly's gemma4 metadata_builder omits these flags by default,
+# causing LiteRT-LM >= 0.19 to report "Supports Function Call: NO").
+if command -v litert-lm >/dev/null 2>&1; then
+  if litert-lm describe "$LITERTLM_FILE" 2>&1 | grep -qi "Supports Function Call:.*NO"; then
+    echo "==> Patching LlmMetadataProto (supports_function_calling=true, supports_thinking=true, sampler_params)..."
+    PATCH_DIR="$EXPORT_DIR/_meta_patch"
+    rm -rf "$PATCH_DIR"
+    litert-lm unpack "$LITERTLM_FILE" --output-dir "$PATCH_DIR" --allow-overwrite
+    LITERT_PY="$(dirname "$(readlink -f "$(command -v litert-torch)")")/python"
+    if [[ ! -x "$LITERT_PY" ]]; then
+      LITERT_PY="python3"
+    fi
+    "$LITERT_PY" - "$PATCH_DIR/LlmMetadataProto.pbtext" <<'PY'
+import sys
+from google.protobuf import text_format
+from litert_lm_builder.runtime.proto import llm_metadata_pb2, sampler_params_pb2
+
+p = sys.argv[1]
+meta = llm_metadata_pb2.LlmMetadata()
+with open(p, "r", encoding="utf-8") as f:
+    text_format.Parse(f.read(), meta)
+meta.supports_function_calling = True
+meta.supports_thinking = True
+meta.sampler_params.type = sampler_params_pb2.SamplerParameters.TOP_P
+meta.sampler_params.k = 64
+meta.sampler_params.p = 0.95
+meta.sampler_params.temperature = 1.0
+meta.prompt_templates.user.prefix = "<|turn>user\n"
+meta.prompt_templates.user.suffix = "<turn|>\n"
+meta.prompt_templates.model.prefix = "<|turn>model\n"
+meta.prompt_templates.model.suffix = "<turn|>\n"
+with open(p, "w", encoding="utf-8") as f:
+    f.write(text_format.MessageToString(meta))
+PY
+    litert-lm pack "$PATCH_DIR/model.toml" --output "$LITERTLM_FILE" --allow-overwrite
+    rm -rf "$PATCH_DIR"
+  fi
+fi
+
+BUNDLE_BYTES="$(wc -c < "$LITERTLM_FILE" | tr -d '[:space:]')"
+if command -v sha256sum >/dev/null 2>&1; then
+  BUNDLE_SHA256="$(sha256sum "$LITERTLM_FILE" | awk '{print $1}')"
+elif command -v shasum >/dev/null 2>&1; then
+  BUNDLE_SHA256="$(shasum -a 256 "$LITERTLM_FILE" | awk '{print $1}')"
+else
+  BUNDLE_SHA256=""
+fi
+MANIFEST_FILE="$EXPORT_DIR/model_manifest.json"
+VISION_BOOL="false"
+if [[ "$ENABLE_VISION" == "1" ]]; then
+  VISION_BOOL="true"
+fi
+cat > "$MANIFEST_FILE" <<EOF
+{
+  "schema": "dochelper.ai.manifest.v1",
+  "model_id": "litertlm.dochelper-gemma-4-e2b",
+  "name": "DocHelper Gemma 4 E2B",
+  "version": "$MODEL_VERSION",
+  "filename": "$OUTPUT_NAME",
+  "quantization": "INT4 QAT ($QUANT_RECIPE)",
+  "context_tokens": 4096,
+  "vision_enabled": $VISION_BOOL,
+  "size_bytes": $BUNDLE_BYTES,
+  "sha256": "$BUNDLE_SHA256",
+  "download_url": ""
+}
+EOF
+echo "==> Exported bundle : $LITERTLM_FILE ($(du -h "$LITERTLM_FILE" | awk '{print $1}'), $BUNDLE_BYTES bytes)"
+echo "==> SHA-256         : ${BUNDLE_SHA256:-unavailable}"
+echo "==> Firebase manifest template written to: $MANIFEST_FILE"
 
 # -----------------------------------------------------------------------------
 # 3. Stage 3a — Optional MTP Drafter Inspection / Bundling Note
@@ -180,6 +282,17 @@ if litert-lm run --help 2>&1 | grep -q -- "--enable-speculative-decoding"; then
   SPEC_OFF_FLAG="--enable-speculative-decoding=false"
 fi
 
+# Only enable speculative decoding if the bundle actually carries an MTP drafter
+# (litert-lm 0.20+ throws if --speculative-decoding=on is passed without one).
+HAS_MTP=0
+if litert-lm describe "$LITERTLM_FILE" 2>&1 | grep -qi "mtp"; then
+  HAS_MTP=1
+fi
+CHAT_SPEC_FLAG="$SPEC_OFF_FLAG"
+if [[ "$HAS_MTP" == "1" ]]; then
+  CHAT_SPEC_FLAG="$SPEC_ON_FLAG"
+fi
+
 # Cross-platform RSS memory profiler wrapper
 run_with_mem_profile() {
   local label="$1"
@@ -199,36 +312,38 @@ run_with_mem_profile() {
   fi
 }
 
-# 4.1 Prefill/Decode Speed + RAM Benchmark (MTP Speculative Decoding ON vs OFF)
+# 4.1 Prefill/Decode Speed + RAM Benchmark
 if litert-lm benchmark --help >/dev/null 2>&1; then
-  run_with_mem_profile "Benchmark (backend=$BACKEND, MTP speculative decoding ON)" \
-    litert-lm benchmark "$LITERTLM_FILE" \
-      "--backend=$BACKEND" \
-      "$SPEC_ON_FLAG"
+  if [[ "$HAS_MTP" == "1" ]]; then
+    run_with_mem_profile "Benchmark (backend=$BACKEND, MTP speculative decoding ON)" \
+      litert-lm benchmark "$LITERTLM_FILE" \
+        "--backend=$BACKEND" \
+        "$SPEC_ON_FLAG"
+  fi
 
-  run_with_mem_profile "Benchmark (backend=$BACKEND, MTP speculative decoding OFF — baseline)" \
+  run_with_mem_profile "Benchmark (backend=$BACKEND, speculative decoding OFF — baseline)" \
     litert-lm benchmark "$LITERTLM_FILE" \
       "--backend=$BACKEND" \
       "$SPEC_OFF_FLAG"
 else
-  run_with_mem_profile "Speed + RAM smoke test (backend=$BACKEND, MTP ON)" \
+  run_with_mem_profile "Speed + RAM smoke test (backend=$BACKEND)" \
     litert-lm run "$LITERTLM_FILE" \
       "--backend=$BACKEND" \
-      "$SPEC_ON_FLAG" \
+      "$CHAT_SPEC_FLAG" \
       --prompt="Summarize in 3 concise bullet points: Sheet Q4_Expenses shows Raw Materials 307500 INR (80.3%), Freight 53500 INR, Utilities 22000 INR, Total 383000 INR (+12.5% MoM)."
 fi
 
-# 4.2 Pillar 2 & 4 Verification: Multilingual Summarization & Pure Chatbot (MTP ON)
+# 4.2 Pillar 2 & 4 Verification: Multilingual Summarization & Pure Chatbot
 run_with_mem_profile "Pillar 2: Multilingual Summarization (Telugu)" \
   litert-lm run "$LITERTLM_FILE" \
     "--backend=$BACKEND" \
-    "$SPEC_ON_FLAG" \
+    "$CHAT_SPEC_FLAG" \
     --prompt="ఈ ఎక్సెల్ విభాగాన్ని తెలుగులో 2 బుల్లెట్ పాయింట్లలో సంక్షిప్తంగా చెప్పండి: Vijayawada 545000 (+45000), Visakhapatnam 570000 (-30000), Hyderabad 980000 (+80000)."
 
 run_with_mem_profile "Pillar 4: Pure Multilingual Chatbot (Hindi — should answer naturally without tool call)" \
   litert-lm run "$LITERTLM_FILE" \
     "--backend=$BACKEND" \
-    "$SPEC_ON_FLAG" \
+    "$CHAT_SPEC_FLAG" \
     --prompt="नमस्ते! Excel में प्रतिशत (percentage) निकालने का फ़ॉर्मूला सरल हिंदी में बताएं।"
 
 # 4.3 Pillar 1 & 3 Verification: Strict JSON Tool Calls for Internet Search & Rust File Create/Edit

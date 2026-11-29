@@ -505,3 +505,25 @@ push each batch as it passed; that does not carry over.
   codec untried.
 - Complex scripts (Indic, Arabic) read correctly on screen but are not
   shaped in exports.
+- **On-device AI (2026-11-29, uncommitted Flutter integration):**
+  `ml/gemma4_e2b/` training pipeline is committed (`5f43d29`), and the
+  winning BF16 checkpoint (`A:\gemma4_e2b\checkpoints\stage1_merged_bf16`)
+  passed 25/25 live checks and has now been **exported and verified** as
+  `A:\gemma4_e2b\exports\gemma-4-E2B-dochelper-litertlm\dochelper-gemma4-e2b-v1.litertlm`
+  (`2,643,034,112` bytes, `dynamic_wi4b32_afp32`, `Supports Function Call: YES`,
+  `CPU GPU`, `4096` dynamic context, `2,051 MiB` peak RSS on native LiteRT-LM
+  `0.20.0`, SHA-256 `02fea60b08a3f73b8322d13f4e32a87ea0fbb2482113708d21b215bc4f2fb306`)
+  with accompanying `model_manifest.json`. The Flutter AI integration
+  (`lib/ai/`, `lib/screens/ai_screen.dart`, `lib/screens/ai_models_screen.dart`,
+  `test/ai/doc_tools_and_ai_test.dart`) is updated in the working tree with
+  native LiteRT-LM `v0.20.0`, Firebase Storage manifest/URL download +
+  SHA-256 + container header verification, chunked `.litertlm` import, MTP-off
+  tool guardrail, 4-bit defensive tool parsers, and clickable "Open file" tool
+  pills (17/17 AI tests passing live with all 5 Rust engines + real 2.64 GB
+  bundle check; 5/5 Python parity tests passing). Both
+  `dochelper-gemma4-e2b-v1.litertlm` and `model_manifest.json` are uploaded
+  to `gs://pdfhelper.firebasestorage.app/ai_models` (verified `HTTP 200 OK`,
+  `Accept-Ranges: bytes`, exact byte length `2,643,034,112`) and wired into
+  `lib/ai/ai_model_catalog.dart` with automatic Firebase sibling URL
+  resolution. Remaining step: smoke-test download & inference on an Android/iOS
+  device (see [docs/GEMMA4_E2B_ML_PIPELINE.md](GEMMA4_E2B_ML_PIPELINE.md)).

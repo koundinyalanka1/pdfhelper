@@ -164,3 +164,78 @@ Gemma 4's bundled Multi-Token Prediction (MTP) drafter shares the local KV cache
 | **Windows `uv` CUDA Torch Safety** | `setup_env.ps1` passes `--extra-index-url https://download.pytorch.org/whl/cu128 --index-strategy unsafe-best-match` so PyPI never overwrites `torch+cu128` with a CPU wheel. |
 | **`litert-lm` CLI Speculative Flag** | `export_litertlm.sh` auto-detects `--speculative-decoding=on|off` vs. `--enable-speculative-decoding=true|false` via `litert-lm run --help`. |
 | **MTP Drafter in Custom Exports** | Public HF safetensors may omit separate 4-layer MTP drafter heads; inspect exported bundles with `BUNDLE_OFFICIAL_MTP=1 bash ml/gemma4_e2b/export_litertlm.sh` (`litert-lm-builder unpack` / `model.toml`). |
+| **`transformers 5.x` Processor Config** | `stage1_merged_bf16` writes `processor_config.json` (not `preprocessor_config.json`); `export_litertlm.sh` accepts either when `ENABLE_VISION=1`. |
+
+---
+
+## 8. DocHelper Flutter Integration & Firebase Storage Hosting
+
+DocHelper ships `flutter_edge_ai: ^2.8.0` and `flutter_edge_ai_litertlm: ^1.22.1`, which pins `litertlm_dart: 0.20.0+3` (**native LiteRT-LM `v0.20.0`** via `dart:ffi` on Android, iOS, macOS, Windows, and Linux — well above the `0.11.0` vision threshold).
+
+### App Architecture
+- [`lib/ai/ai_model_catalog.dart`](../lib/ai/ai_model_catalog.dart): Central Firebase Storage config (`DocHelperAiCatalog`) supporting both a remote `model_manifest.json` (for OTA model updates without an app release) and a direct Firebase Storage HTTPS URL, plus `--dart-define` overrides (`DOCHELPER_AI_MANIFEST_URL`, `DOCHELPER_AI_MODEL_URL`, `DOCHELPER_AI_MODEL_SIZE_BYTES`, `DOCHELPER_AI_MODEL_SHA256`).
+- [`lib/ai/sha256_file.dart`](../lib/ai/sha256_file.dart): Pure-Dart streaming FIPS 180-4 SHA-256 verifier running in `Isolate.run` so multi-GB checksum checks never block the UI.
+- [`lib/ai/litert_ai_model.dart`](../lib/ai/litert_ai_model.dart): `LiteRtGemmaRuntime` & `LiteRtGemmaModel` — pre-validates `.litertlm` headers natively via `readLiteRtLmBundleInfo` (`isComplete`, text section check), downloads via `flutter_edge_ai`'s resumable `fromNetwork(..., filename: ...)` with `CancelToken` + SHA-256 verification, disables MTP speculative decoding (`enableSpeculativeDecoding: false`) for deterministic tool calling, keeps uniform decoding temperature (`0.3`), and frees storage via `FlutterEdgeAi.uninstallModel` on delete.
+- [`lib/ai/model_store.dart`](../lib/ai/model_store.dart): Manages downloaded Firebase/URL models, stock Hugging Face catalog fallback, and chunked async `.part` → rename local `.litertlm` imports with progress.
+- [`lib/ai/ai_service.dart`](../lib/ai/ai_service.dart) & [`lib/ai/doc_tools.dart`](../lib/ai/doc_tools.dart): Context-budgeted summarization for 4K KV caches, tightened `read_document` (`4000` default / `8000` cap) and `fetch_webpage` (`3000` default / `6000` cap), and `savedPath` propagation on `AiToolRecord`.
+- [`lib/screens/ai_models_screen.dart`](../lib/screens/ai_models_screen.dart) & [`lib/screens/ai_screen.dart`](../lib/screens/ai_screen.dart): Featured **DocHelper Gemma 4 E2B** card (Firebase download / update / cancel, local `.litertlm` import, and direct URL download dialog for testing), plus tappable green tool pills in chat that open newly created/edited files straight in DocHelper's native Rust viewer/editor.
+
+### Exporting `.litertlm` (`litert-torch` requires Linux/WSL2 or macOS)
+1. **Option A — WSL2 Ubuntu on this Windows PC** (reads `A:\gemma4_e2b` directly at `/mnt/a/gemma4_e2b`):
+   ```powershell
+   wsl --install -d Ubuntu   # run once in Administrator PowerShell, then reboot
+   ```
+   Inside Ubuntu:
+   ```bash
+   curl -LsSf https://astral.sh/uv/install.sh | sh
+   uv tool install litert-torch-nightly
+   uv tool install litert-lm
+   bash /mnt/w/flutter_projects/pdfhelper/ml/gemma4_e2b/export_litertlm.sh
+   # Optional on-demand vision encoder (supported by native LiteRT-LM v0.20.0):
+   # ENABLE_VISION=1 bash /mnt/w/flutter_projects/pdfhelper/ml/gemma4_e2b/export_litertlm.sh
+   ```
+2. **Option B — MacBook M4 Pro:** Copy `A:\gemma4_e2b\checkpoints\stage1_merged_bf16` (~9.5 GiB) to `~/stage1_merged_bf16`, install `litert-torch-nightly` and `litert-lm`, then run:
+   ```bash
+   MODEL_DIR=~/stage1_merged_bf16 EXPORT_DIR=~/dochelper_litertlm \
+     bash ml/gemma4_e2b/export_litertlm.sh
+   ```
+
+The script outputs:
+- `dochelper-gemma4-e2b-v1.litertlm` (standardized release filename)
+- `model_manifest.json` (pre-filled with exact `size_bytes` and `sha256`)
+
+### Verified Export Artifact (2026-11-29)
+Exported on WSL2 Ubuntu (`litert-torch-nightly 0.11.0.dev20261128`, `litert-lm 0.20.0`, real ext4 `/var/tmp` staging to avoid Ubuntu's `/tmp` `tmpfs` RAM-disk limit and WSL2 `/mnt/a` 9p `mmap` stalling):
+- **File:** `A:\gemma4_e2b\exports\gemma-4-E2B-dochelper-litertlm\dochelper-gemma4-e2b-v1.litertlm`
+- **Manifest:** `A:\gemma4_e2b\exports\gemma-4-E2B-dochelper-litertlm\model_manifest.json`
+- **Quantization:** `dynamic_wi4b32_afp32` (blockwise group-32 INT4 weights + FP32 activations, 7.1× smaller than FP32)
+- **Size:** `2,643,034,112` bytes (`2.46 GiB`)
+- **SHA-256:** `02fea60b08a3f73b8322d13f4e32a87ea0fbb2482113708d21b215bc4f2fb306`
+- **Capabilities (`litert-lm describe`):** `Supports Function Call: YES`, `Supports Thinking: YES`, `Max Context Tokens: 4096`, `Is Dynamic Context: YES`, `Text Backends: CPU GPU`, `Sampler Temp: 1.00 / Top K: 64 / Top P: 0.95`, `Min Runtime Version: 0.19.0`.
+- **Live Native Verification (`litert_lm.Engine` 0.20.0 CPU + Flutter `readLiteRtLmBundleInfo`):**
+  - Load time: **7.15 s**; Peak RSS: **`2,051.1 MiB` (~2.0 GiB)**
+  - Pure multilingual Hindi chat, Telugu world knowledge, and English math: clean answers, 0 spurious tool calls.
+  - Native tool calling: Telugu → `web_search` → Telugu grounded reply, Telugu `read_document` → bulleted summary, `sheet_edit(create)`, `word_edit(create)`, and `text_edit(create)` valid JSON all executed cleanly via LiteRT-LM's native `<|tool_call>` parser.
+  - DocHelper's `LiteRtGemmaRuntime.validateBundleFile` + `Sha256Digest.hashFile` verified the real 2.64 GB bundle byte-for-byte against `model_manifest.json`.
+
+### Live Firebase Storage Distribution (`gs://pdfhelper.firebasestorage.app/ai_models`)
+Both files are uploaded and verified live (`HTTP 200 OK`, `Accept-Ranges: bytes`, exact `Content-Length: 2643034112`) and wired into [`lib/ai/ai_model_catalog.dart`](../lib/ai/ai_model_catalog.dart):
+- **Manifest URL (`_defaultManifestUrl`):** `https://firebasestorage.googleapis.com/v0/b/pdfhelper.firebasestorage.app/o/ai_models%2Fmodel_manifest.json?alt=media`
+- **Model URL (`_defaultDirectDownloadUrl`):** `https://firebasestorage.googleapis.com/v0/b/pdfhelper.firebasestorage.app/o/ai_models%2Fdochelper-gemma4-e2b-v1.litertlm?alt=media`
+- When `model_manifest.json` leaves `download_url` empty, `DocHelperAiCatalog.deriveFirebaseSiblingUrl` automatically resolves `<filename>` inside the same `ai_models/` Firebase Storage folder — so future v2 releases only need uploading the new `.litertlm` and `model_manifest.json` from `export_litertlm.sh` with zero manual edits and no app store release.
+
+Recommended Firebase Storage rules (read-only on `ai_models/{file}`):
+```text
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /ai_models/{file} {
+      allow read: if true;
+      allow write: if false;
+    }
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
+```

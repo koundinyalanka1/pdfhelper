@@ -489,8 +489,18 @@ class _ToolsScreenState extends State<ToolsScreen>
       if (Features.ai)
         _Section('On-device AI', [
           _Tool(
+            'AI Assistant',
+            'Chat in any language, edit files with Rust tools, or search the web',
+            Icons.auto_awesome_rounded,
+            _accent,
+            () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const AiScreen()),
+            ),
+          ),
+          _Tool(
             'AI models',
-            'Download, switch or remove local models',
+            'Download Gemma 4 E2B, import, switch or remove local models',
             Icons.memory_rounded,
             _accent,
             () => Navigator.push(

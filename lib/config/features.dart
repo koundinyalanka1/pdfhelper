@@ -20,5 +20,5 @@ class Features {
   /// Set to `true` to restore it. The entry points are in
   /// `tools_screen.dart`, `library_screen.dart` and `pdf_viewer_screen.dart`;
   /// each is guarded by this flag and nothing else.
-  static const bool ai = false;
+  static const bool ai = true;
 }

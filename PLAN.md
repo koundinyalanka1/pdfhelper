@@ -1534,9 +1534,15 @@ submodule on `main`, then the gitlink with the app's files and PLAN.md.
    text (in the PDF engine); the office corpus sweep
    (`download_office_corpus.py`; B0 never ran, so `test_corpus/office` is
    empty and wave 2's checks use files made with LibreOffice).
-7. **On-device AI (`ml/gemma4_e2b/`, 2026-11-29):** fresh Gemma 4 E2B
+7. **On-device AI (`ml/gemma4_e2b/` + `lib/ai/`, 2026-11-29):** fresh Gemma 4 E2B
    training, 25-check evaluation, and LiteRT-LM export pipeline documented
    in [docs/GEMMA4_E2B_ML_PIPELINE.md](docs/GEMMA4_E2B_ML_PIPELINE.md).
-   Winning merged BF16 checkpoint (`stage1_merged_bf16`) passed 25/25
-   checks across world knowledge, multilingual chat, and all 11 Rust/web
-   app functions; next step is `.litertlm` export and Flutter integration.
+   Winning merged BF16 checkpoint (`stage1_merged_bf16`) passed 25/25 checks
+   and was exported on WSL2 to `dochelper-gemma4-e2b-v1.litertlm` (`2.46 GiB`,
+   `dynamic_wi4b32_afp32`, `Supports Function Call: YES`, `2,051 MiB` peak
+   RSS on native LiteRT-LM `0.20.0`) + `model_manifest.json`, uploaded to
+   `gs://pdfhelper.firebasestorage.app/ai_models` and wired into
+   `lib/ai/ai_model_catalog.dart`. Flutter app integration (`lib/ai/*`,
+   `lib/screens/ai_*`) is done in the working tree (uncommitted; all AI
+   tests passing live with all 5 native Rust engines + real 2.64 GB bundle
+   verification); next step is on-device download & inference smoke testing.
