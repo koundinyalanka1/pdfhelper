@@ -342,6 +342,17 @@ inside each engine on `main` first (one plain sentence each, see
   now cover all advertised extensions/MIME types (including WPS `.et`,
   `.avif`/`.jfif`/`.tiff`/`.ico`, `.xml`/`.mht`, encrypted OOXML intents,
   and full `content://` header sniffing).
+- **On-device Gemma 4 E2B ML pipeline (2026-11-29):** added the fresh,
+  self-contained training, evaluation, and LiteRT-LM export pipeline in
+  `ml/gemma4_e2b/` with full documentation in
+  [GEMMA4_E2B_ML_PIPELINE.md](GEMMA4_E2B_ML_PIPELINE.md). Trains
+  `google/gemma-4-E2B-it-qat-q4_0-unquantized` in full BF16 LoRA (`r=32`,
+  `α=64`, 1 epoch, assistant-only loss masking, dynamic 3-GPU `max_memory`
+  with zero CPU spill) on a 50/50 mix of real Hugging Face replay data
+  (Aya, SmolTalk, SQuAD v2) and DocHelper's 11 Rust/web tools (create &
+  modify all file types). Verified on `A:\gemma4_e2b`: `eval_loss = 0.5237`,
+  `87.58%` token accuracy, and **25/25** live eval checks passing on
+  `stage1_merged_bf16`, ready for `.litertlm` export and app integration.
 
 ## What to do next, in order
 
