@@ -1522,6 +1522,13 @@ match:
   supported examples and expected refusals. The Bash Android build now
   checks a fresh set of ABI outputs before replacing installed libraries.
 
+- **2026-12-12.** Keep Numbers dates, timestamps and durations numeric
+  with readable XLSX formats. Show elapsed hours in the formula bar.
+  Open early Keynote titles and bullets, inherit XML placeholder bounds
+  and embed supported slide pictures in ODP copies. Check the original
+  and reopened copy in the iWork suite. The Keynote 1 sample now opens
+  both slides. Hidden master text and notes stay out of the copy.
+
 ## Next steps (for the next session)
 
 Run the Android editor and PDF integration suites on a 16 KB emulator, exercise

@@ -40,8 +40,8 @@ Each presentation has four slides and speaker notes.
 | Draw (ODG, OTG, FODG) and early OpenOffice Impress and Draw (SXI, STI, SXD, STD) | Open drawings and slides in Slides and save a new ODP. Some styles, embedded objects and effects can change. |
 | Visio drawings and templates (VSDX, VSDM, VSTX, VSTM) | Import basic geometry, labels and single-shape masters as slides. The ODP copy may omit symbols, connectors, layers and custom styles. Visio macros are excluded. |
 | XPS and OpenXPS (XPS, OXPS) | Import Unicode text, simple paths and some embedded PNG and JPEG images in reading order. The ODP copy uses a single page size. Check custom fonts, clipping and pictures before relying on the result. |
-| Apple Numbers (NUMBERS) | Open stored values in Sheets and save an XLSX copy with one worksheet per table. Saved formula results may be stale. Dates and durations can appear as serial numbers. Charts, formatting, formulas and some cell types are omitted. |
-| Apple Keynote (KEY) | Use **Open file** to import visible slide text and simple table values into Slides. Save an editable ODP copy. Text positioning can change. Pictures, notes, master objects and animations are omitted. Private keys also end in `.key`, so the storage scan skips this extension. |
+| Apple Numbers (NUMBERS) | Open stored values in Sheets and save an XLSX copy with one worksheet per table. Saved formula results may be stale. Dates and elapsed times use standard number formats. Out-of-range values appear as days. Charts, original styling, formulas and some cell types are omitted. |
+| Apple Keynote (KEY) | Use **Open file** to import slide text, simple table values and supported embedded PNG and JPEG pictures. Early Keynote 1 files can supply titles and bullets. Save an editable ODP copy. Check layout and cropping before sharing. Notes, master objects and animations are omitted. Private keys also end in `.key`, so the storage scan skips this extension. |
 
 In Documents, Sheets and Slides, **More → Import details** shows import
 warnings and offers to save a copy. For iWork, HWPX, packaged drawings and

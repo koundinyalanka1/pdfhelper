@@ -19,8 +19,11 @@ below are historical. Their working tree and release status have changed.
   multiple tables and try **More → Import details → Save XLSX copy**.
   Check **Save ODP copy** with Keynote. Compare the originals and copies
   on a device. Speaker notes and master text must stay out of the copy.
-  The next gaps are Keynote pictures and inherited styles, Numbers date
-  formatting, and packages containing only previews or older APXL content.
+  Check dates and durations in the grid, formula bar and saved XLSX.
+  The last worksheet of testMultipleSheets.numbers has 2009-01-02 in B1
+  and 219 hours in C1. Check Keynote 1 title and bullet positioning and
+  local PNG and JPEG pictures in the saved ODP. Next gaps include picture
+  crops and rotations, inherited font styles, charts and preview-only files.
 - Rebuild the Word plugin after changes in `word_core/src/legacy/`. The
   importers for WordPerfect, Microsoft Works, Hangul and Pages read the
   main text into a new DOCX. Word for DOS 5.0 uses the Write reader.
@@ -39,12 +42,14 @@ below are historical. Their working tree and release status have changed.
   flutter test test/compatibility
   ```
 
-  The iWork checks include 13 Numbers workbooks and six Keynote decks
-  that convert and reopen. Nine fixtures exercise the unsupported paths,
+  The iWork checks include 13 Numbers workbooks and seven Keynote decks
+  that convert and reopen. Eight fixtures exercise the unsupported paths,
   including protected, empty and master-only documents. The tests check
-  worksheet names, cell types, values, positions, slide text, order, PDF
-  export and original bytes. Some older APXL files contain hidden example
-  text in unreferenced placeholders. Do not copy it to the presentation.
+  worksheet names, cell types, values, dates, elapsed times, slide text,
+  order, PDF export and original bytes. The Rust tests use constructed
+  pictures and image references to cover XML and IWA packages. Some older
+  APXL files contain hidden example text in unreferenced placeholders.
+  Do not copy it to the presentation.
 
   The first Word run converted 21 samples from LibreOffice, Apache Tika
   and hwpxlib. Five had no readable body, one was protected and six used

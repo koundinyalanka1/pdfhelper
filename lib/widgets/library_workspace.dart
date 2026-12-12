@@ -504,15 +504,16 @@ const _formats = [
     DocKind.sheet,
     'Apple Numbers',
     'numbers',
-    'Save a new XLSX with one worksheet per table. Only stored values are '
-        'imported. Dates may appear as numbers. Charts and formulas are omitted.',
+    'Save an XLSX copy with one worksheet per table. Dates and elapsed '
+        'times stay numeric. Formulas become their saved values. Charts are omitted.',
   ),
   _FormatGroup(
     DocKind.slides,
     'Apple Keynote',
     'key',
-    'Use Open file to import slide text and table values. Save an ODP copy. '
-        'Pictures, master objects, notes and animations are omitted.',
+    'Use Open file to import slide text, table values and supported PNG '
+        'and JPEG pictures. Save an ODP copy. Check cropping and layout. '
+        'Notes, master objects and animations are omitted.',
   ),
   _FormatGroup(
     DocKind.archive,

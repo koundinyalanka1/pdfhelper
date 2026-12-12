@@ -8,6 +8,10 @@ use std::collections::{HashMap, HashSet};
 pub enum CellValue {
     Text(String),
     Number(f64),
+    /// Days in the 1900 spreadsheet calendar, including a fractional time.
+    DateTime(f64),
+    /// Elapsed days, including any fractional part.
+    Duration(f64),
     Bool(bool),
 }
 pub struct Table {
@@ -70,7 +74,11 @@ impl Table {
                     }
                     budget.reserve(s.len())?;
                 }
-                CellValue::Number(v) if !v.is_finite() => return Err(Error::Invalid),
+                CellValue::Number(v) | CellValue::DateTime(v) | CellValue::Duration(v)
+                    if !v.is_finite() =>
+                {
+                    return Err(Error::Invalid)
+                }
                 _ => (),
             }
             self.cells.push((row, col, v))
@@ -128,6 +136,13 @@ fn numeric(e: &Element, key: &str) -> Result<f64> {
         .parse()
         .map_err(|_| Error::Invalid)
 }
+// iWork counts seconds since 2001-01-01. Excel inserts a fictitious
+// 1900-02-29 at serial 60, so January and February need a different offset.
+fn date_time(seconds: f64) -> CellValue {
+    let serial = 36892. + seconds / 86400.;
+    CellValue::DateTime(if serial < 61. { serial - 1. } else { serial })
+}
+
 fn xml_value(e: &Element) -> Result<Option<CellValue>> {
     let cell = match e.local() {
         "f" => child(e, "r").and_then(|r| r.elements().next()),
@@ -143,8 +158,8 @@ fn xml_value(e: &Element) -> Result<Option<CellValue>> {
     let Some(c) = cell else { return Ok(None) };
     Ok(Some(match c.local() {
         "n" | "rn" => CellValue::Number(numeric(c, "v")?),
-        "d" | "rd" => CellValue::Number(36892. + numeric(c, "cell-date")? / 86400.),
-        "du" | "rdu" => CellValue::Number(numeric(c, "du")? / 86400.),
+        "d" | "rd" => date_time(numeric(c, "cell-date")?),
+        "du" | "rdu" => CellValue::Duration(numeric(c, "du")? / 86400.),
         "cb" | "b" | "rb" => CellValue::Bool(matches!(attr(c, "v"), Some("1" | "true"))),
         "t" | "rt" => {
             let Some(ct) = child(c, "ct") else {
@@ -287,9 +302,9 @@ fn cell_value(cell: &[u8], texts: &Strings, rich: &Strings) -> Result<Option<Cel
                 return Err(Error::Invalid);
             }
             match kind {
-                5 => CellValue::Number(36892. + v / 86400.),
+                5 => date_time(v),
                 6 => CellValue::Bool(v != 0.),
-                7 => CellValue::Number(v / 86400.),
+                7 => CellValue::Duration(v / 86400.),
                 _ => CellValue::Number(v),
             }
         }
@@ -351,8 +366,8 @@ pub(crate) fn binary_table(
             // Walk backwards so each offset has a checked end, even with blank columns.
             let mut end = data.len();
             let mut count = 0;
-            for (col, b) in offsets.chunks_exact(2).enumerate().rev() {
-                let offset = u16::from_le_bytes([b[0], b[1]]);
+            for (col, b) in offsets.as_chunks::<2>().0.iter().enumerate().rev() {
+                let offset = u16::from_le_bytes(*b);
                 if offset == u16::MAX {
                     continue;
                 }
@@ -374,6 +389,33 @@ pub(crate) fn binary_table(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn dates_and_elapsed_time_keep_their_type_across_storage_versions() {
+        let strings = Strings::new();
+        for (kind, flag, seconds, expected) in [
+            (5, 4, 43200., CellValue::DateTime(36892.5)),
+            (7, 2, 129600., CellValue::Duration(1.5)),
+            (2, 2, 129600., CellValue::Number(129600.)),
+        ] {
+            for version in [4, 5] {
+                let mut cell = vec![0; 12];
+                cell[0] = version;
+                cell[1] = kind;
+                if version == 4 {
+                    cell[4] = flag << 4;
+                } else {
+                    cell[8] = flag;
+                }
+                cell.extend_from_slice(&f64::to_le_bytes(seconds));
+                assert_eq!(
+                    cell_value(&cell, &strings, &strings).unwrap().as_ref(),
+                    Some(&expected)
+                );
+            }
+        }
+        assert_eq!(date_time((60. - 36892.) * 86400.), CellValue::DateTime(59.));
+        assert_eq!(date_time((61. - 36892.) * 86400.), CellValue::DateTime(61.));
+    }
     #[test]
     fn finite_decimal_cells_preserve_sign_and_scale() {
         let mut cell = vec![5, 2, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0];

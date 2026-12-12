@@ -26,6 +26,7 @@ const _numbers = {
 };
 
 const _keynote = {
+  'Keynote_1.key': (2, 'Titre'),
   'testBulletPoints.key': (2, 'bullet point 1'),
   'testKeynote.key': (3, 'A sample presentation'),
   'testKeynote2013.key': (3, 'A sample presentation'),
@@ -38,7 +39,7 @@ final _noBody = [
   'encrypted.numbers',
   'tableNames.numbers',
   'testMasterSlideTable.key',
-  for (var i = 1; i <= 6; i++) 'Keynote_$i.key',
+  for (var i = 2; i <= 6; i++) 'Keynote_$i.key',
 ];
 
 void main() {
@@ -99,12 +100,17 @@ void main() {
         expect(text, contains(expected));
         expect(text, isNot(contains('A nice comment')));
         expect(text, isNot(contains('A nice note')));
+        String slideText(int i) => deck
+            .scene(i)
+            .items
+            .expand((item) => item.text?.paragraphs ?? const <String>[])
+            .join(' ');
+        if (name == 'Keynote_1.key') {
+          expect(slideText(0), contains('Titre'));
+          expect(slideText(1), contains('Page 2'));
+          expect(slideText(1), contains('item 1'));
+        }
         if (count == 3) {
-          String slideText(int i) => deck
-              .scene(i)
-              .items
-              .expand((item) => item.text?.paragraphs ?? const <String>[])
-              .join(' ');
           expect(slideText(0), contains(expected));
           expect(slideText(1), contains('Slide 1'));
           expect(slideText(2), contains('Cell one'));
@@ -114,6 +120,20 @@ void main() {
         addTearDown(copy.close);
         expect(copy.info().slideCount, count);
         expect(copy.plainText(), text);
+        // These titles inherit their positions from different generations
+        // of Keynote master slides. Preserve the layout without master text.
+        if (name == 'Keynote_1.key' || name == 'testKeynote.key') {
+          final title = copy
+              .scene(0)
+              .items
+              .firstWhere(
+                (item) => item.text?.paragraphs.contains(expected) == true,
+              );
+          expect(title.editable, isTrue);
+          final early = name == 'Keynote_1.key';
+          expect(title.x, closeTo(early ? 78 : 100, 0.01));
+          expect(title.y, closeTo(early ? 101 : 129, 0.01));
+        }
         expect(await copy.exportPdf('$path.pdf', hidden: true), count);
       } else {
         final (count, expected) = _numbers[name]!;
@@ -136,9 +156,31 @@ void main() {
           );
           expect(book.cell(i, 1, 1).text, '-872.4');
         }
-        if (name == 'issue-102-v15.1.numbers') {
-          expect(book.cell(0, 1, 2).text, '37210');
+        void checkTimeCells(SheetBook source) {
+          void check(
+            int sheet,
+            int row,
+            int column,
+            String text,
+            String format,
+          ) {
+            final cell = source.cell(sheet, row, column);
+            expect(cell.kind, 'n');
+            expect(cell.text, text);
+            expect(cell.numFmt, format);
+          }
+
+          if (name == 'issue-102-v15.1.numbers') {
+            check(0, 1, 2, '2001-11-15', 'yyyy-mm-dd');
+          }
+          if (name == 'testMultipleSheets.numbers') {
+            check(8, 0, 1, '2009-01-02', 'yyyy-mm-dd');
+            check(8, 0, 2, '219:00:00', '[h]:mm:ss');
+            expect(source.cell(8, 0, 2).edit, '219:00:00');
+          }
         }
+
+        checkTimeCells(book);
         await book.save('$path.xlsx', SheetFormat.xlsx);
         final copy = await SheetCore.open('$path.xlsx');
         addTearDown(copy.close);
@@ -147,10 +189,22 @@ void main() {
           info.sheets.map((s) => s.name),
         );
         expect(_snapshot(copy), before);
+        checkTimeCells(copy);
         expect(
           await copy.exportPdf('$path.pdf', fontDirs: exportFontDirs()),
           greaterThan(0),
         );
+        if (name == 'testMultipleSheets.numbers') {
+          // Perform new calculations on the converted cells, then change
+          // the elapsed time in the formula bar and recalculate.
+          copy.setCell(8, 0, 5, '=YEAR(B1)');
+          copy.setCell(8, 0, 6, '=C1*24');
+          expect(copy.cell(8, 0, 5).text, '2009');
+          expect(copy.cell(8, 0, 6).text, '219');
+          copy.setCell(8, 0, 2, '36:30:00');
+          expect(copy.cell(8, 0, 2).text, '36:30:00');
+          expect(copy.cell(8, 0, 6).text, '36.5');
+        }
       }
     });
   }

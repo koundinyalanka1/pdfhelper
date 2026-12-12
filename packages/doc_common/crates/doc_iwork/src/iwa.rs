@@ -209,6 +209,8 @@ pub(crate) fn storage(data: &[u8]) -> Result<String> {
 #[derive(Default)]
 pub(crate) struct Archive {
     objects: HashMap<u64, (u64, Vec<u8>)>,
+    // Image data lives next to Index.zip even when the index is nested.
+    pub(crate) data_prefix: String,
     decoded: usize,
     messages: usize,
     // Limit repeated reads of shared objects as well as the stored size.
@@ -223,7 +225,9 @@ impl Archive {
                 || n.ends_with(".numbers/Index.zip")
         });
         let inner;
+        let mut a = Self::default();
         let pkg = if let Some(name) = nested.next() {
+            a.data_prefix = name.trim_end_matches("Index.zip").to_string();
             if nested.next().is_some() || pkg.exists("Index/Document.iwa") {
                 return Err(Error::Invalid);
             }
@@ -247,7 +251,6 @@ impl Archive {
         {
             return Err(Error::Unsupported);
         }
-        let mut a = Self::default();
         for name in pkg.part_names() {
             let short = name.strip_prefix("Index/").unwrap_or(&name);
             if short.ends_with(".iwa")
@@ -260,9 +263,23 @@ impl Archive {
                 a.add(&data)?;
             }
         }
+        if matches!(a.objects.get(&1), Some((1, _)))
+            && a.objects.values().any(|(kind, _)| *kind == 3005)
+        {
+            if let Some(name) = ["Index/Metadata.iwa", "Metadata.iwa"]
+                .into_iter()
+                .find(|n| pkg.exists(n))
+            {
+                let data = pkg.read(name).map_err(|_| Error::Invalid)?;
+                a.add_part(&data, true)?;
+            }
+        }
         Ok(a)
     }
     pub fn add(&mut self, bytes: &[u8]) -> Result<()> {
+        self.add_part(bytes, false)
+    }
+    fn add_part(&mut self, bytes: &[u8], metadata: bool) -> Result<()> {
         let plain = expand(bytes, MAX_PART.min((64 << 20) - self.decoded))?;
         self.decoded += plain.len();
         let mut data = plain.as_slice();
@@ -281,11 +298,27 @@ impl Archive {
                 let kind = number(desc, 1)?;
                 let size = usize::try_from(number(desc, 3)?).map_err(|_| Error::Limit)?;
                 let content = take(&mut data, size)?;
-                if matches!(
-                    kind,
-                    1 | 2 | 4 | 5 | 7 | 2001 | 2011 | 6000 | 6001 | 6002 | 6005 | 6218 | 10000
-                ) && self.objects.insert(id, (kind, content.to_vec())).is_some()
-                {
+                let keep = if metadata {
+                    kind == 11006 && id == 2
+                } else {
+                    matches!(
+                        kind,
+                        1 | 2
+                            | 4
+                            | 5
+                            | 7
+                            | 2001
+                            | 2011
+                            | 3005
+                            | 6000
+                            | 6001
+                            | 6002
+                            | 6005
+                            | 6218
+                            | 10000
+                    )
+                };
+                if keep && self.objects.insert(id, (kind, content.to_vec())).is_some() {
                     return Err(Error::Invalid);
                 }
             }
