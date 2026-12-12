@@ -5,6 +5,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:provider/provider.dart';
 import '../models/selected_pdf_file.dart';
 import '../services/ads_service.dart';
+import '../services/desktop_files.dart';
 import '../services/pdf_core_service.dart';
 import '../services/document_router.dart';
 import '../services/pdf_service.dart';
@@ -75,6 +76,21 @@ class _MergePdfScreenState extends State<MergePdfScreen>
 
   Future<void> _pickPdfFiles() async {
     try {
+      final desktop = DesktopFiles.active;
+      if (desktop != null) {
+        final paths = await desktop.openMany(extensions: ['pdf']);
+        if (!mounted || paths.isEmpty) return;
+        _addFiles([
+          for (final path in paths)
+            SelectedPdfFile(
+              path: path,
+              name: documentDisplayName(path),
+              fileSize: File(path).lengthSync(),
+              isLoading: true,
+            ),
+        ]);
+        return;
+      }
       // pickFiles is static and returns the selected files directly — an
       // empty list on cancel, never null.
       final List<PlatformFile> result = await FilePicker.pickFiles(

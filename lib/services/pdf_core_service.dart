@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../utils/error_logger.dart';
 import '../utils/file_naming.dart';
+import 'desktop_files.dart';
 import 'pdf_raster.dart';
 
 export 'package:flutter_pdf_core/flutter_pdf_core.dart'
@@ -254,12 +255,13 @@ class PdfCoreService {
     PdfPageImageFormat format = PdfPageImageFormat.png,
     double dpi = 150,
     String password = '',
+    String? outputFolder,
   }) async {
-    final docs = await getApplicationDocumentsDirectory();
+    final folder = outputFolder ?? '${(await getApplicationDocumentsDirectory()).path}/Pictures';
     final name = sanitizeFileName(title);
-    var dir = Directory('${docs.path}/Pictures/$name');
+    var dir = Directory('$folder/$name');
     for (var n = 2; await dir.exists(); n++) {
-      dir = Directory('${docs.path}/Pictures/$name ($n)');
+      dir = Directory('$folder/$name ($n)');
     }
     await dir.create(recursive: true);
     return PdfCore.pageImagesAsync(
@@ -528,7 +530,7 @@ class PdfCoreService {
   /// de-duplicated, because two PDFs called "Invoice" is an ordinary thing to
   /// ask for and the second must not overwrite the first.
   static Future<String> _outputPath(String prefix, {String? fileName}) async {
-    final dir = await getApplicationDocumentsDirectory();
+    final dir = await DesktopFiles.workingDirectory();
     if (fileName != null && fileName.trim().isNotEmpty) {
       return uniqueFilePath(
         dir.path,

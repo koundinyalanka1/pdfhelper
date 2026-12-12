@@ -10,6 +10,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'android_storage_service.dart';
+import 'desktop_files.dart';
 
 /// A public copy is addressed by its provider URI under scoped storage. Its
 /// path is only a library alias; lack of filesystem access does not mean gone.
@@ -93,6 +94,20 @@ class PublicPdfSaveService {
   }) => _mutate(() async {
     if (subfolder != null && !isValidSubfolder(subfolder)) {
       throw const PublicPdfSaveException('Invalid folder name.');
+    }
+    final desktop = DesktopFiles.active;
+    if (desktop != null) {
+      try {
+        final path = await desktop.export(sourcePath, displayName);
+        if (path == null) throw const PublicPdfSaveException('Save cancelled.');
+        return;
+      } on DesktopSaveException catch (e) {
+        throw PublicPdfSaveException(e.message);
+      } on PublicPdfSaveException {
+        rethrow;
+      } catch (_) {
+        throw const PublicPdfSaveException('Could not write the selected file.');
+      }
     }
     final folder = subfolder == null
         ? '$location/DocHelper'

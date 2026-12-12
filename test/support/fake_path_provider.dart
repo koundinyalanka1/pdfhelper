@@ -43,6 +43,9 @@ class FakePathProvider extends PathProviderPlatform
   }
 
   @override
+  Future<String?> getApplicationCachePath() async => _ensure('cache').path;
+
+  @override
   Future<String?> getApplicationDocumentsPath() async => documents.path;
 
   @override

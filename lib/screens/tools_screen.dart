@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../models/doc_kind.dart';
 import '../models/home_tabs.dart';
 import '../providers/theme_provider.dart';
+import '../services/desktop_files.dart';
 import '../services/document_router.dart';
 import '../services/pdf_core_service.dart';
 import '../utils/format_utils.dart';
@@ -86,11 +87,10 @@ class _ToolsScreenState extends State<ToolsScreen>
   /// could not be opened at all.
   Future<bool> _pick() async {
     try {
-      final result = await FilePicker.pickFile(
-        type: FileType.custom,
-        allowedExtensions: ['pdf'],
-      );
-      final path = result?.path;
+      final desktop = DesktopFiles.active;
+      final path = desktop == null
+          ? (await FilePicker.pickFile(type: FileType.custom, allowedExtensions: ['pdf']))?.path
+          : await desktop.open(extensions: ['pdf']);
       if (path == null) return false;
       return await _load(path);
     } catch (e) {
@@ -215,6 +215,12 @@ class _ToolsScreenState extends State<ToolsScreen>
   /// PDF chosen for the other tools stays chosen.
   Future<void> _openFile() async {
     try {
+      final desktop = DesktopFiles.active;
+      if (desktop != null) {
+        final path = await desktop.open();
+        if (path != null && mounted) await DocumentRouter.open(context, path);
+        return;
+      }
       final picked = await FilePicker.pickFile();
       final path = picked?.path;
       if (picked == null || path == null || !mounted) return;
@@ -228,16 +234,17 @@ class _ToolsScreenState extends State<ToolsScreen>
   /// the PDF chosen for the other tools stays chosen.
   Future<void> _openArchive() async {
     try {
-      final picked = await FilePicker.pickFile(
-        type: FileType.custom,
-        allowedExtensions: ['zip', 'tar', 'gz', 'tgz'],
-      );
-      final path = picked?.path;
-      if (picked == null || path == null || !mounted) return;
+      const extensions = ['zip', 'tar', 'gz', 'tgz'];
+      final desktop = DesktopFiles.active;
+      final picked = desktop == null
+          ? await FilePicker.pickFile(type: FileType.custom, allowedExtensions: extensions)
+          : null;
+      final path = picked?.path ?? await desktop?.open(extensions: extensions);
+      if (path == null || !mounted) return;
       await Navigator.push(
         context,
         MaterialPageRoute<void>(
-          builder: (_) => ArchiveScreen(path: path, title: picked.name),
+          builder: (_) => ArchiveScreen(path: path, title: picked?.name ?? documentDisplayName(path)),
         ),
       );
     } catch (e) {
@@ -449,7 +456,7 @@ class _ToolsScreenState extends State<ToolsScreen>
           () => _runOnDocument((p, pw) => OcrScreen(pdfPath: p, password: pw)),
           needsDocument: true,
         ),
-        if (Features.ai)
+        if (Features.ai && DesktopFiles.active == null)
           _Tool(
             'Ask AI',
             'Summarize, or ask questions about the text',
@@ -486,7 +493,7 @@ class _ToolsScreenState extends State<ToolsScreen>
           _openArchive,
         ),
       ]),
-      if (Features.ai)
+      if (Features.ai && DesktopFiles.active == null)
         _Section('On-device AI', [
           _Tool(
             'AI Assistant',

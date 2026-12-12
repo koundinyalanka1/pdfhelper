@@ -5,6 +5,7 @@ import 'package:share_plus/share_plus.dart';
 import '../providers/theme_provider.dart';
 import '../screens/pdf_viewer_screen.dart';
 import '../services/ads_service.dart';
+import '../services/desktop_files.dart';
 
 enum _ResultAction { close, share, open }
 
@@ -44,6 +45,7 @@ Future<void> showPdfResultDialog({
   final colors = AppColors(context.read<ThemeProvider>().isDarkMode);
   final hasAutoSaved = autoSavedPaths != null && autoSavedPaths.isNotEmpty;
   final shareFiles = hasAutoSaved ? autoSavedPaths : filePaths;
+  final desktop = DesktopFiles.active;
 
   final action = await showDialog<_ResultAction>(
     context: context,
@@ -102,6 +104,8 @@ Future<void> showPdfResultDialog({
           onPressed: () => Navigator.pop(ctx, _ResultAction.close),
           child: Text('Close', style: TextStyle(color: colors.textSecondary)),
         ),
+        if (desktop != null && !hasAutoSaved)
+          _DesktopSave(files: filePaths, desktop: desktop),
         TextButton(
           onPressed: () => Navigator.pop(ctx, _ResultAction.share),
           child: Text('Share', style: TextStyle(color: accent)),
@@ -135,4 +139,52 @@ Future<void> showPdfResultDialog({
       ),
     );
   }
+}
+
+class _DesktopSave extends StatefulWidget {
+  const _DesktopSave({required this.files, required this.desktop});
+  final List<String> files;
+  final DesktopFiles desktop;
+
+  @override
+  State<_DesktopSave> createState() => _DesktopSaveState();
+}
+
+class _DesktopSaveState extends State<_DesktopSave> {
+  bool _saving = false;
+  String? _error;
+
+  Future<void> _save() async {
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      final paths = await widget.desktop.exportPdfs(widget.files);
+      if (!mounted || paths.isEmpty) return;
+      final message = paths.length == 1
+          ? 'Saved to ${paths.first}.'
+          : 'Saved ${paths.length} PDFs in the selected folder.';
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+      Navigator.pop(context, _ResultAction.close);
+    } on DesktopSaveException catch (e) {
+      _error = e.message;
+    } catch (_) {
+      _error = 'Could not finish saving. Check the destination and try again.';
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      if (_error != null) Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+      TextButton(
+        onPressed: _saving ? null : _save,
+        child: Text(_saving ? 'Saving…' : widget.files.length == 1 ? 'Save as…' : 'Save all…'),
+      ),
+    ],
+  );
 }

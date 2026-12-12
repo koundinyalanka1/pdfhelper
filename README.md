@@ -1,14 +1,18 @@
 # DocHelper
 
 DocHelper (formerly PDF Helper) is a Flutter app for reading and working on
-documents on a phone, built on engines written from scratch in Rust. Today it
+documents on phones and desktops, with engines written from scratch in Rust. It
 reads, merges, splits, organizes, scans, protects, extracts text from and
 recognizes text in PDFs, locally. It is growing into a full document app:
 Word, Excel, PowerPoint, WPS and LibreOffice files, text files and more, each
 with its own engine library. [PLAN.md](PLAN.md) is the plan and the progress
 record for that work.
 
-The current release scope is **Android**. Ads and release crash reporting use
+**Android** remains the store release target. [Desktop builds](#desktop-builds)
+are available from source for Linux, Windows and macOS. The Linux x64
+bundle has passed launch and file-opening checks. Mac and Windows still need native testing.
+
+On Android, ads and release crash reporting use
 network services. Ask AI is enabled. Document processing runs locally,
 and model downloads and optional web search use the network. The assistant
 asks for confirmation before saving edits to an existing document. iOS is deferred.
@@ -105,6 +109,71 @@ unsupported or approximate cases, but warning coverage is incomplete:
 **no warning does not establish exact rendering**. Displayed signature artwork
 does not verify a signature, and rewriting signed PDFs invalidates signatures.
 See the renderer document before making compatibility claims.
+
+## Desktop builds
+
+Open a file with **Open file**, use a recent or starred path, or start a new
+document, spreadsheet, presentation or text file. Templates, the searchable
+format guide, PDF tools, theme and backups are in the sidebar. The sidebar
+moves into the menu on smaller windows. DocHelper lists files you choose
+without scanning your home directory. The [format table](#start-a-document-or-open-an-older-file)
+also applies to desktop. Mobile scanning and on-device AI are outside this
+desktop workspace.
+
+| Where | Windows and Linux | macOS | Action |
+| --- | --- | --- | --- |
+| Workspace | Ctrl+O | ⌘O | Open a file |
+| Workspace | Ctrl+N | ⌘N | Browse templates |
+| Recent or Starred | Ctrl+F | ⌘F | Focus search |
+| Editors | Ctrl+S | ⌘S | Save |
+| Office editors | Ctrl+Shift+S | ⌘Shift+S | Choose a copy format |
+| Editors | Ctrl+W | ⌘W | Go back through the editor's save prompt |
+
+Existing writable documents use the engine's verified save and backup.
+Choose a new name for imports, explicit copies and new files. A cancelled
+save leaves the editor open. A split PDF result has **Save all** for one
+destination folder. Use **Save as** to keep a single PDF tool result.
+Working PDF output can be removed when clearing the application cache.
+
+### Build and check on each host
+
+Use a recursive checkout, Flutter with Dart 3.12.1 or newer (below 4.0),
+Rust 1.92+, Python 3.9+ and the desktop toolchain for the host. Check
+`flutter doctor -v` first. The desktop targets do not use the Android NDK.
+
+| Host | Requirements | Release directory |
+| --- | --- | --- |
+| Linux | Clang, CMake, Ninja, pkg-config, GTK 3 development libraries, OpenGL ES 2 runtime | `build/linux/x64/release/bundle` |
+| Windows | Visual Studio Desktop development with C++, Windows SDK and the matching MSVC Rust target | `build/windows/x64/runner/Release` |
+| macOS 14+ | Xcode, CocoaPods, command line tools and rustup with both Apple Mac targets | `build/macos/Build/Products/Release/DocHelper.app` |
+
+From the app root, run the following. On Windows use `py -3` for `python3`.
+
+```sh
+git submodule update --init --recursive
+python3 scripts/build_desktop.py --package-dir build/desktop
+```
+
+The script runs Flutter and checks every Dart binding against the six packaged
+native libraries before archiving. It prints the archive's SHA-256. Use
+`--check-only PATH` with a trusted local release directory to repeat the
+checks without rebuilding. Keep each bundle intact when moving it.
+CMake builds the Rust libraries on Linux and Windows. On macOS the script
+first runs `bash scripts/build_libs.sh macos --with-pdf`. This builds
+universal dylibs for Apple Silicon and Intel and refreshes the tracked PDF
+binary in its submodule. Xcode embeds and signs the libraries. The script
+verifies the local signature. Distribution signing and notarization are
+separate release steps. The macOS 14 minimum comes from the bundled
+`flutter_edge_ai_litertlm` plugin.
+
+On Linux run `./DocHelper/pdfhelper "/path/to/file.numbers"` after extracting
+the archive. On Windows run `DocHelper\pdfhelper.exe "C:\Files\report.docx"`.
+Both accept local paths and file URLs. On a Mac use Finder's **Open With**
+or `open -a DocHelper "/path/to/file.pages"` after installing the app.
+Use single-file iWork packages. Directory-based packages are unsupported.
+If macOS grants access only to the selected file, approve the containing
+folder when prompted so the engine can verify its temporary copy. A recent
+file can need reselecting after a restart.
 
 ## Development setup
 

@@ -1,7 +1,7 @@
 # DocHelper plan
 
-PDF Helper becomes **DocHelper**: one phone app for reading, editing, creating,
-converting and sharing documents of every common kind. It is built for someone
+PDF Helper becomes **DocHelper**: one app for reading, editing, creating,
+converting and sharing documents on phones and desktops. It is built for someone
 who does real office work on a phone instead of a laptop.
 
 This file is the plan and the progress record. It is updated as work lands.
@@ -1529,7 +1529,17 @@ match:
   and reopened copy in the iWork suite. The Keynote 1 sample now opens
   both slides. Hidden master text and notes stay out of the copy.
 
+- **2026-12-12.** Added a desktop workspace, keyboard shortcuts, native file
+  and folder pickers, protected conversion destinations, and Finder delivery.
+  CMake builds the six Rust libraries on Linux and Windows. Xcode embeds the
+  universal Mac libraries. The [desktop build guide](README.md#desktop-builds)
+  covers packaging, symbol checks and Mac sandbox access.
+
 ## Next steps (for the next session)
+
+Build and validate on macOS 14+ and Windows using the desktop checklist in
+[the hand-off](docs/HANDOFF.md). Exercise native dialogs, Finder delivery
+and reopening saved copies before distributing those builds.
 
 Run the Android editor and PDF integration suites on a 16 KB emulator, exercise
 public storage and the on-device model, then use the [release checks](README.md#validation-and-release).

@@ -6,6 +6,34 @@ Start with [AGENTS.md](../AGENTS.md), [PLAN.md](../PLAN.md) and the
 [release steps](../README.md#validation-and-release). The October notes
 below are historical. Their working tree and release status have changed.
 
+- [Desktop build instructions](../README.md#desktop-builds) cover Linux,
+  Windows and macOS. Use Python 3.9+ on each host. Run
+  `python3 scripts/build_desktop.py --package-dir build/desktop` to build,
+  check the six libraries against the Dart bindings, and archive the release.
+  For a manual launch unset any `*_CORE_LIB_PATH` overrides from host tests.
+  Linux x64 was built with Flutter in release mode. A private X11 display
+  showed the desktop workspace, a Numbers workbook, a two-slide Keynote
+  presentation and native Open and Save panels. All 137 required symbols
+  were present. Saving testMultipleSheets.numbers through the native
+  dialog produced an XLSX with nine worksheets. It reopened in the
+  release app and the Numbers SHA-256 remained unchanged. The targeted
+  Flutter run passed 456 tests including 75 public samples. Two tests
+  for a missing archive library passed separately with ARCHIVE_CORE_LIB_PATH
+  set to a nonexistent file. Desktop backups use application support storage.
+- On macOS 14+ run RunnerTests in the Runner scheme after building the
+  universal libraries. Test Intel and Apple Silicon, including Finder
+  **Open With** at startup and while an unsaved editor is active. Check
+  choosing and declining the parent folder for an atomic save. Ensure
+  Cancel keeps the draft and the original. Verify the signature and
+  notarize before distribution. On Windows, check launching from Explorer,
+  Unicode paths, a read-only file and saving by keyboard. Neither native
+  build has been tested on this Linux machine.
+- In the desktop workspace try **Ctrl+O**, **Ctrl+N** and **Ctrl+F**.
+  Use Command on a Mac. In each editor try save, closing with unsaved
+  edits and reopening the result. The desktop test in
+  `test/screens/desktop_home_test.dart` uses native engines with a test
+  file panel. A Numbers save should ask for an XLSX destination once,
+  then keep editing that copy. The desktop workspace never scans Documents.
 - The Files tab has Open file, Templates and Formats. The six templates use
   the editors' in-memory documents. See the [format table](../README.md#start-a-document-or-open-an-older-file)
   for text imports, stored-value imports and package previews. Use Open file

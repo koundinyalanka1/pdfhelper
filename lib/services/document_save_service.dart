@@ -8,6 +8,7 @@ import '../models/doc_kind.dart';
 import '../utils/file_naming.dart';
 import '../utils/format_utils.dart';
 import 'analytics_service.dart';
+import 'desktop_files.dart';
 import 'library_service.dart';
 import 'public_pdf_save_service.dart';
 
@@ -63,6 +64,35 @@ class DocumentSaveService {
       );
     }
     return target.path;
+  }
+
+  /// A desktop conversion prompts once for a safe new destination. A
+  /// cancelled panel leaves both the working document and its draft intact.
+  static Future<String?> editorTarget(
+    String source, {
+    String? convertedPath,
+    String? convertTo,
+    bool isNew = false,
+    Future<String> Function()? mobileCopy,
+  }) async {
+    final desktop = DesktopFiles.active;
+    if (desktop != null) {
+      try {
+        final path = await desktop.editTarget(
+          convertedPath ?? source,
+          convertTo: convertedPath == null ? convertTo : null,
+          isNew: isNew,
+        );
+        if (path == null || !await DesktopFiles.allowAtomicSave(path)) return null;
+        return path;
+      } on DesktopSaveException {
+        rethrow;
+      } catch (_) {
+        throw const DesktopSaveException('Could not open the save dialog.');
+      }
+    }
+    if (convertTo != null) return convertedPath ?? await mobileCopy!();
+    return isNew ? source : await workingPathFor(source);
   }
 
   /// Whether a save of [workingPath] also needs a public copy.

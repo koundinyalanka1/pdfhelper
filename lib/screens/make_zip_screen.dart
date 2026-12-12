@@ -10,6 +10,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../models/doc_kind.dart';
 import '../providers/theme_provider.dart';
+import '../services/desktop_files.dart';
 import '../services/document_save_service.dart';
 import '../services/public_pdf_save_service.dart';
 import '../utils/error_logger.dart';
@@ -137,6 +138,12 @@ class _MakeZipScreenState extends State<MakeZipScreen> {
   Future<void> _pick() async {
     if (_adding || _working) return;
     try {
+      final desktop = DesktopFiles.active;
+      if (desktop != null) {
+        final paths = await desktop.openMany();
+        if (mounted && paths.isNotEmpty) await _add(paths);
+        return;
+      }
       // Any kind of file; pickFiles lets several be chosen at once.
       final picked = await FilePicker.pickFiles();
       await _add([
@@ -260,8 +267,18 @@ class _MakeZipScreenState extends State<MakeZipScreen> {
     final String output;
     final int count;
     try {
-      final documents = (await getApplicationDocumentsDirectory()).path;
-      output = await uniqueFilePath(documents, '$name.zip');
+      final desktop = DesktopFiles.active;
+      if (desktop != null) {
+        final path = await desktop.newPath('$name.zip');
+        if (path == null || !await DesktopFiles.allowAtomicSave(path)) {
+          if (mounted) setState(() => _working = false);
+          return;
+        }
+        output = path;
+      } else {
+        final documents = (await getApplicationDocumentsDirectory()).path;
+        output = await uniqueFilePath(documents, '$name.zip');
+      }
       final names = MakeZipScreen.entryNames([for (final f in _files) f.name]);
       count = await ArchiveCore.createAsync([
         for (var i = 0; i < _files.length; i++)
@@ -277,9 +294,9 @@ class _MakeZipScreenState extends State<MakeZipScreen> {
       return;
     }
 
-    String? publicPath;
+    String? publicPath = DesktopFiles.active == null ? null : output;
     String? publishProblem;
-    final fileName = output.split('/').last;
+    final fileName = _ownName(output);
     try {
       if (await DocumentSaveService.needsPublicCopy(output)) {
         await PublicPdfSaveService.save(

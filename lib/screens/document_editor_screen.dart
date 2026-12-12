@@ -15,6 +15,7 @@ import 'package:share_plus/share_plus.dart';
 import '../models/doc_kind.dart';
 import '../models/office_template.dart';
 import '../providers/theme_provider.dart';
+import '../services/desktop_files.dart';
 import '../services/document_save_service.dart';
 import '../services/editor_draft.dart';
 import '../services/export_fonts.dart';
@@ -23,6 +24,7 @@ import '../services/recent_files_service.dart';
 import '../utils/error_logger.dart';
 import '../utils/format_utils.dart';
 import '../utils/readable_color.dart';
+import '../widgets/desktop_shortcuts.dart';
 import '../widgets/import_details.dart';
 import '../widgets/word/doc_blocks.dart';
 import '../widgets/word/doc_style.dart';
@@ -140,7 +142,8 @@ class _DocumentEditorScreenState extends State<DocumentEditorScreen> {
   bool _matchCase = false;
 
   DocLook get _look => DocLook(scale: 1.3 * _zoom);
-  String get _name => _convertedPath == null
+  String get _name => _convertedPath == null &&
+          (DesktopFiles.active == null || _workingPath == widget.path)
       ? widget.title ?? documentDisplayName(widget.path)
       : documentDisplayName(_workingPath);
   bool get _dirty =>
@@ -949,6 +952,11 @@ class _DocumentEditorScreenState extends State<DocumentEditorScreen> {
   // ---------------------------------------------------------------- saving
 
   /// Save, clearing the recovery copy once the file is written.
+  bool get _canSave =>
+      _doc != null && !_saving &&
+      (_dirty || _neverSaved ||
+          (_info != null && _convertedPath == null && _savesAsNewFile));
+
   Future<bool> _save() async {
     if (_doc == null || _saving) return false;
     if (!_commit()) return false;
@@ -965,11 +973,14 @@ class _DocumentEditorScreenState extends State<DocumentEditorScreen> {
     final doc = _doc;
     if (doc == null) return false;
     try {
-      final target = _savesAsNewFile
-          ? _convertedPath ?? await _newCopyPath()
-          : _neverSaved
-          ? _workingPath
-          : await DocumentSaveService.workingPathFor(_workingPath);
+      final target = await DocumentSaveService.editorTarget(
+        _workingPath,
+        isNew: _neverSaved,
+        convertedPath: _savesAsNewFile ? _convertedPath : null,
+        convertTo: _savesAsNewFile ? _info!.saveFormat : null,
+        mobileCopy: _newCopyPath,
+      );
+      if (target == null || !mounted) return false;
       await doc.save(target);
       if (_savesAsNewFile) _convertedPath = target;
       _neverSaved = false;
@@ -983,6 +994,9 @@ class _DocumentEditorScreenState extends State<DocumentEditorScreen> {
       );
       _snack(message);
       return true;
+    } on DesktopSaveException catch (e) {
+      _snack(e.message);
+      return false;
     } on WordCoreException catch (e) {
       logDocumentError('DocumentEditor.save', e, path: _workingPath);
       _snack('Could not save: ${e.message}');
@@ -1179,7 +1193,7 @@ class _DocumentEditorScreenState extends State<DocumentEditorScreen> {
         location: location,
         mimeType: DocKind.mimeTypeOf(file),
       );
-      _snack('Saved a copy to $location/DocHelper.');
+      _snack(DesktopFiles.active == null ? 'Saved a copy to $location/DocHelper.' : 'Saved a copy.');
     } catch (e, stack) {
       logError('DocumentEditor.saveCopyAs', e, stack);
       _snack('Could not save a copy: $e');
@@ -1331,9 +1345,9 @@ class _DocumentEditorScreenState extends State<DocumentEditorScreen> {
   Widget build(BuildContext context) {
     _colors = AppColors.of(context);
     return PopScope(
-      canPop: !_dirty && !_findOpen,
+      canPop: !_saving && !_dirty && !_findOpen,
       onPopInvokedWithResult: (didPop, _) {
-        if (didPop) return;
+        if (didPop || _saving) return;
         if (_findOpen) {
           setState(() {
             _findOpen = false;
@@ -1343,10 +1357,15 @@ class _DocumentEditorScreenState extends State<DocumentEditorScreen> {
         }
         _onWillLeave();
       },
-      child: Scaffold(
-        backgroundColor: _colors.background,
-        appBar: _buildAppBar(),
-        body: SafeArea(top: false, child: _buildBody()),
+      child: editorShortcuts(
+        context,
+        save: _canSave ? _save : null,
+        saveCopy: _doc != null && !_saving ? _saveCopyAs : null,
+        child: Scaffold(
+          backgroundColor: _colors.background,
+          appBar: _buildAppBar(),
+          body: SafeArea(top: false, child: _buildBody()),
+        ),
       ),
     );
   }
@@ -1399,10 +1418,7 @@ class _DocumentEditorScreenState extends State<DocumentEditorScreen> {
           onPressed: info?.canRedo == true ? _redo : null,
         ),
         TextButton(
-          onPressed: (_dirty || _neverSaved ||
-                  (info != null && _convertedPath == null && _savesAsNewFile)) && !_saving && _doc != null
-              ? _save
-              : null,
+          onPressed: _canSave ? _save : null,
           child: _saving
               ? const SizedBox(
                   width: 18,

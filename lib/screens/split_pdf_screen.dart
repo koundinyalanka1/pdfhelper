@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:provider/provider.dart';
 import '../services/ads_service.dart';
+import '../services/desktop_files.dart';
 import '../services/pdf_core_service.dart';
 import '../services/pdf_raster.dart';
 import '../services/pdf_service.dart';
@@ -139,6 +140,12 @@ class _SplitPdfScreenState extends State<SplitPdfScreen>
 
   Future<void> _pickPdfFile() async {
     try {
+      final desktop = DesktopFiles.active;
+      if (desktop != null) {
+        final path = await desktop.open(extensions: ['pdf']);
+        if (mounted && path != null) await _loadPdfFromPath(path);
+        return;
+      }
       final PlatformFile? result = await FilePicker.pickFile(
         type: FileType.custom,
         allowedExtensions: ['pdf'],

@@ -14,6 +14,7 @@ import 'package:share_plus/share_plus.dart';
 import '../models/doc_kind.dart';
 import '../models/office_template.dart';
 import '../providers/theme_provider.dart';
+import '../services/desktop_files.dart';
 import '../services/document_save_service.dart';
 import '../services/editor_draft.dart';
 import '../services/export_fonts.dart';
@@ -21,6 +22,7 @@ import '../services/public_pdf_save_service.dart';
 import '../services/recent_files_service.dart';
 import '../utils/error_logger.dart';
 import '../utils/format_utils.dart';
+import '../widgets/desktop_shortcuts.dart';
 import '../widgets/import_details.dart';
 import '../widgets/slide/slide_images.dart';
 import '../widgets/slide/slide_painter.dart';
@@ -168,7 +170,8 @@ class _SlideEditorScreenState extends State<SlideEditorScreen> {
   Offset _dragDelta = Offset.zero;
 
   Color get _accent => DocKind.slides.color;
-  String get _name => _convertedPath == null
+  String get _name => _convertedPath == null &&
+          (DesktopFiles.active == null || _workingPath == widget.path)
       ? widget.title ?? documentDisplayName(widget.path)
       : documentDisplayName(_workingPath);
   bool get _dirty => (_info?.modified ?? false) || _restored;
@@ -1200,6 +1203,11 @@ class _SlideEditorScreenState extends State<SlideEditorScreen> {
   }
 
   /// Save, clearing the recovery copy once the file is written.
+  bool get _canSave =>
+      _deck != null && !_saving &&
+      (_dirty || _neverSaved ||
+          (_info != null && _convertedPath == null && _savesAsNewFile));
+
   Future<bool> _save() async {
     if (_deck == null || _saving) return false;
     final location = context.read<ThemeProvider>().saveLocation;
@@ -1215,11 +1223,14 @@ class _SlideEditorScreenState extends State<SlideEditorScreen> {
     final deck = _deck;
     if (deck == null) return false;
     try {
-      final target = _savesAsNewFile
-          ? _convertedPath ?? await _newCopyPath()
-          : _neverSaved
-          ? _workingPath
-          : await DocumentSaveService.workingPathFor(_workingPath);
+      final target = await DocumentSaveService.editorTarget(
+        _workingPath,
+        isNew: _neverSaved,
+        convertedPath: _savesAsNewFile ? _convertedPath : null,
+        convertTo: _savesAsNewFile ? _extension : null,
+        mobileCopy: _newCopyPath,
+      );
+      if (target == null || !mounted) return false;
       await deck.save(target);
       if (_savesAsNewFile) _convertedPath = target;
       _neverSaved = false;
@@ -1233,6 +1244,9 @@ class _SlideEditorScreenState extends State<SlideEditorScreen> {
       );
       _snack(message);
       return true;
+    } on DesktopSaveException catch (e) {
+      _snack(e.message);
+      return false;
     } on SlideCoreException catch (e) {
       logDocumentError('SlideEditor.save', e, path: _workingPath);
       _snack('Could not save: ${e.message}');
@@ -1335,7 +1349,7 @@ class _SlideEditorScreenState extends State<SlideEditorScreen> {
         location: location,
         mimeType: DocKind.mimeTypeOf(file),
       );
-      _snack('Saved a copy to $location/DocHelper.');
+      _snack(DesktopFiles.active == null ? 'Saved a copy to $location/DocHelper.' : 'Saved a copy.');
     } catch (e, stack) {
       logError('SlideEditor.saveCopyAs', e, stack);
       _snack('Could not save a copy: $e');
@@ -1399,9 +1413,9 @@ class _SlideEditorScreenState extends State<SlideEditorScreen> {
   Widget build(BuildContext context) {
     _colors = AppColors.of(context);
     return PopScope(
-      canPop: !_dirty && _selected == null,
+      canPop: !_saving && !_dirty && _selected == null,
       onPopInvokedWithResult: (didPop, _) {
-        if (didPop) return;
+        if (didPop || _saving) return;
         if (_selected != null) {
           setState(() {
             _selected = null;
@@ -1411,10 +1425,15 @@ class _SlideEditorScreenState extends State<SlideEditorScreen> {
         }
         _onWillLeave();
       },
-      child: Scaffold(
-        backgroundColor: _colors.background,
-        appBar: _buildAppBar(),
-        body: SafeArea(top: false, child: _buildBody()),
+      child: editorShortcuts(
+        context,
+        save: _canSave ? _save : null,
+        saveCopy: _deck != null && !_saving ? _saveCopyAs : null,
+        child: Scaffold(
+          backgroundColor: _colors.background,
+          appBar: _buildAppBar(),
+          body: SafeArea(top: false, child: _buildBody()),
+        ),
       ),
     );
   }
@@ -1482,10 +1501,7 @@ class _SlideEditorScreenState extends State<SlideEditorScreen> {
             onPressed: _deck != null && _count > 0 ? _present : null,
           ),
         TextButton(
-          onPressed: (_dirty || _neverSaved ||
-                  (info != null && _convertedPath == null && _savesAsNewFile)) && !_saving && _deck != null
-              ? _save
-              : null,
+          onPressed: _canSave ? _save : null,
           child: _saving
               ? const SizedBox(
                   width: 18,

@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../utils/error_logger.dart';
 import '../utils/file_naming.dart';
+import 'desktop_files.dart';
 import 'pdf_core_service.dart';
 import 'pdf_raster.dart';
 
@@ -157,7 +158,7 @@ class PdfService {
       workDir = await tempDir.createTemp('pdf_images_');
       final jpegPaths = await _prepareJpegs(imagePaths, quality, workDir);
 
-      final dir = await getApplicationDocumentsDirectory();
+      final dir = await DesktopFiles.workingDirectory();
       outputPath = await uniqueFilePath(
         dir.path,
         fileName != null && fileName.trim().isNotEmpty
@@ -284,7 +285,7 @@ class PdfService {
   }
 
   static Future<String> getOutputDirectory() async =>
-      (await getApplicationDocumentsDirectory()).path;
+      (await DesktopFiles.workingDirectory()).path;
 }
 
 /// Payload for [_transcodeToJpeg] (must be sendable to an isolate).

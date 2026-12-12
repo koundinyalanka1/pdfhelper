@@ -13,6 +13,7 @@ import 'package:share_plus/share_plus.dart';
 import '../config/features.dart';
 import '../providers/theme_provider.dart';
 import '../services/ads_service.dart';
+import '../services/desktop_files.dart';
 import '../services/pdf_core_service.dart';
 import '../services/pdf_raster.dart';
 import '../services/pdf_service.dart';
@@ -1268,7 +1269,7 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
                 ),
               ),
               Divider(color: colors.divider, height: 20),
-              if (Features.ai)
+              if (Features.ai && DesktopFiles.active == null)
                 _action(
                   ctx,
                   colors,

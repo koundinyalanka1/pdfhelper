@@ -46,6 +46,12 @@ def revision(repo, *paths):
     }
 
 
+def dart_symbols(bindings, engine):
+    names = set(re.findall(rf"""['"]({engine}_[a-z0-9_]+)['"]""", bindings.read_text(encoding='utf-8')))
+    names.discard(engine + '_ffi')
+    return names
+
+
 def inspect_engines(archive, path, failures):
     ndk = os.getenv('ANDROID_NDK_HOME') or os.getenv('ANDROID_NDK_ROOT')
     if not ndk:
@@ -69,8 +75,7 @@ def inspect_engines(archive, path, failures):
         for engine in ENGINES:
             plugin = ROOT / f'packages/flutter_{engine}_core'
             bindings = plugin / 'lib/src/bindings.dart'
-            names = set(re.findall(rf"""['"]({engine}_[a-z0-9_]+)['"]""", bindings.read_text(encoding='utf-8')))
-            names.discard(engine + '_ffi')
+            names = dart_symbols(bindings, engine)
             if not names:
                 failures.append(f'No Dart symbols found for {engine}')
             entry = manifest['engines'][engine] = {

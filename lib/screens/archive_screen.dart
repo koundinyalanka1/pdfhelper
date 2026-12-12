@@ -11,6 +11,7 @@ import 'package:share_plus/share_plus.dart';
 import '../models/doc_kind.dart';
 import '../providers/theme_provider.dart';
 import '../services/document_router.dart';
+import '../services/desktop_files.dart';
 import '../services/document_save_service.dart';
 import '../services/public_pdf_save_service.dart';
 import '../utils/error_logger.dart';
@@ -525,8 +526,18 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
     _setBusy('Saving ${file.name}…');
     final String target;
     try {
-      final documents = (await getApplicationDocumentsDirectory()).path;
-      target = await _freePath(documents, _fileName(file));
+      final desktop = DesktopFiles.active;
+      if (desktop != null) {
+        final selected = await desktop.newPath(_fileName(file));
+        if (selected == null || !await DesktopFiles.allowAtomicSave(selected)) {
+          _setBusy(null);
+          return;
+        }
+        target = selected;
+      } else {
+        final documents = (await getApplicationDocumentsDirectory()).path;
+        target = await _freePath(documents, _fileName(file));
+      }
       await ArchiveCore.extractAsync(widget.path, file.entry.index, target);
     } catch (e) {
       logError('Archive.save', e);
@@ -550,7 +561,7 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
               : 'Saved to ${DocumentSaveService.describePublicPath(copy.path)}.',
         );
       } else {
-        _snack("Saved $saved in DocHelper's documents.");
+        _snack(DesktopFiles.active != null ? 'Saved to $target.' : "Saved $saved in DocHelper's documents.");
       }
     } catch (e) {
       logError('Archive.publish', e);
@@ -693,7 +704,14 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
     final String outDir;
     final ArchiveExtraction report;
     try {
-      final documents = (await getApplicationDocumentsDirectory()).path;
+      final desktop = DesktopFiles.active;
+      final documents = desktop == null
+          ? (await getApplicationDocumentsDirectory()).path
+          : await desktop.folder();
+      if (documents == null) {
+        _setBusy(null);
+        return;
+      }
       outDir = await _freePath(documents, _folderBaseName, isFolder: true);
       folderName = outDir.split('/').last;
       report = await ArchiveCore.extractAllAsync(widget.path, outDir);
@@ -709,7 +727,7 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
       return;
     }
 
-    var where = "the folder “$folderName” in DocHelper's documents";
+    var where = DesktopFiles.active != null ? outDir : "the folder “$folderName” in DocHelper's documents";
     String? publishFailure;
     final written = report.written;
     final public = _publicFolder(location);

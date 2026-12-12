@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_pdf_core/flutter_pdf_core.dart';
 import 'package:provider/provider.dart';
@@ -5,6 +6,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../providers/theme_provider.dart';
 import '../services/ads_service.dart';
+import '../services/desktop_files.dart';
 import '../services/document_save_service.dart';
 import '../services/pdf_core_service.dart';
 import '../services/public_pdf_save_service.dart';
@@ -70,9 +72,16 @@ class _PageImagesScreenState extends State<PageImagesScreen> {
       _error = null;
     });
     try {
+      final desktop = DesktopFiles.active;
+      final folder = await desktop?.folder();
+      if (desktop != null && folder == null) {
+        if (mounted) setState(() => _working = false);
+        return;
+      }
       final files = await PdfCoreService.pageImages(
         widget.pdfPath,
         _title,
+        outputFolder: folder,
         pages: _pages.text.trim(),
         format: _format,
         dpi: _dpi,
@@ -103,7 +112,9 @@ class _PageImagesScreenState extends State<PageImagesScreen> {
         _working = false;
         _files = files;
       });
-      final where = saved ? ' in $location/DocHelper' : '';
+      final where = desktop != null
+          ? ' in ${File(files.first).parent.path}'
+          : saved ? ' in $location/DocHelper' : '';
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(

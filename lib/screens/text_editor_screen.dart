@@ -11,12 +11,14 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/doc_kind.dart';
 import '../providers/theme_provider.dart';
+import '../services/desktop_files.dart';
 import '../services/document_save_service.dart';
 import '../services/editor_draft.dart';
 import '../services/public_pdf_save_service.dart';
 import '../services/recent_files_service.dart';
 import '../utils/error_logger.dart';
 import '../utils/format_utils.dart';
+import '../widgets/desktop_shortcuts.dart';
 import '../widgets/json_tree_view.dart';
 import '../widgets/markup_view.dart';
 
@@ -142,7 +144,9 @@ class _TextEditorScreenState extends State<TextEditorScreen> {
 
   AppColors _colors = AppColors(false);
 
-  String get _name => widget.title ?? documentDisplayName(widget.path);
+  String get _name => DesktopFiles.active != null && _workingPath != widget.path
+      ? documentDisplayName(_workingPath)
+      : widget.title ?? documentDisplayName(widget.path);
 
   bool get _monospace {
     const prose = {'txt', 'text', 'md', 'markdown', 'srt', 'vtt', 'nfo'};
@@ -393,7 +397,8 @@ class _TextEditorScreenState extends State<TextEditorScreen> {
     final version = _textVersion;
     try {
       if (!await _prepareSave(doc)) return false;
-      final target = await DocumentSaveService.workingPathFor(_workingPath);
+      final target = await DocumentSaveService.editorTarget(_workingPath);
+      if (target == null || !mounted) return false;
       await doc.save(target);
       if (target != _workingPath) {
         await RecentFilesService.markOpened(target);
@@ -413,6 +418,9 @@ class _TextEditorScreenState extends State<TextEditorScreen> {
       );
       _snack(message);
       return true;
+    } on DesktopSaveException catch (e) {
+      _snack(e.message);
+      return false;
     } on TextCoreException catch (e) {
       logDocumentError('TextEditor.save', e, path: _workingPath);
       _snack('Could not save: ${e.message}');
@@ -1078,14 +1086,18 @@ class _TextEditorScreenState extends State<TextEditorScreen> {
   Widget build(BuildContext context) {
     _colors = AppColors.of(context);
     return PopScope(
-      canPop: !_dirty,
+      canPop: !_dirty && !_saving && !_replacing,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _onWillLeave();
+        if (!didPop && !_saving && !_replacing) _onWillLeave();
       },
-      child: Scaffold(
-        backgroundColor: _colors.background,
-        appBar: _buildAppBar(),
-        body: SafeArea(top: false, child: _buildBody()),
+      child: editorShortcuts(
+        context,
+        save: _doc != null && _dirty && !_saving && !_replacing ? _save : null,
+        child: Scaffold(
+          backgroundColor: _colors.background,
+          appBar: _buildAppBar(),
+          body: SafeArea(top: false, child: _buildBody()),
+        ),
       ),
     );
   }

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:path_provider/path_provider.dart';
+import '../services/desktop_files.dart';
 import '../services/notification_service.dart';
 import '../services/public_pdf_save_service.dart';
 import '../utils/file_naming.dart';
@@ -35,17 +36,18 @@ class ThemeProvider extends ChangeNotifier {
 
   bool get isDarkMode => _isDarkMode;
   bool get isInitialized => _isInitialized;
-  bool get autoSave => _autoSave;
-  bool get notifications => _notifications;
+  bool get autoSave => DesktopFiles.active == null && _autoSave;
+  bool get notifications => DesktopFiles.active == null && _notifications;
   String get saveLocation => _saveLocation;
   bool get usesPublicStorage => Platform.isAndroid;
 
   /// Where saves go, as Settings and save messages show it. Without public
   /// storage the files stay in this app's own folder, whose internal name
   /// means nothing to anyone, so it is called plain "app storage".
-  String get saveLocationDescription => usesPublicStorage
-      ? '$_saveLocation/DocHelper (device storage)'
-      : 'app storage';
+  String get saveLocationDescription {
+    if (DesktopFiles.active != null) return 'the selected location';
+    return usesPublicStorage ? '$_saveLocation/DocHelper (device storage)' : 'app storage';
+  }
   String get outputQuality => _outputQuality;
 
   /// When true and [autoSave] is on, merge/convert skip the preview screen
@@ -180,7 +182,7 @@ class ThemeProvider extends ChangeNotifier {
   /// Local working directory. Android also publishes a durable public copy
   /// through [autoSaveFile]; this directory alone is not a public save.
   Future<String?> getAutoSavePath() async =>
-      _autoSave ? _workingSavePath() : null;
+      autoSave ? _workingSavePath() : null;
 
   Future<String> _workingSavePath() async {
     final docDir = await getApplicationDocumentsDirectory();
@@ -202,7 +204,7 @@ class ThemeProvider extends ChangeNotifier {
     String prefix, {
     String? fileName,
   }) async {
-    if (!_autoSave) return null;
+    if (!autoSave) return null;
     return saveFile(sourcePath, prefix, fileName: fileName);
   }
 
@@ -212,14 +214,20 @@ class ThemeProvider extends ChangeNotifier {
     String prefix, {
     String? fileName,
   }) async {
-    if (usesPublicStorage) {
+    final desktop = DesktopFiles.active;
+    if (desktop != null || usesPublicStorage) {
       final name = withPdfExtension(
         sanitizeFileName(
           fileName?.trim().isNotEmpty == true
               ? fileName!
-              : sourcePath.split(Platform.pathSeparator).last,
+              : sourcePath.split(RegExp(r'[/\\]')).last,
         ),
       );
+      if (desktop != null) {
+        final path = await desktop.export(sourcePath, name);
+        if (path == null) throw const DesktopSaveException('Save cancelled.');
+        return path;
+      }
       // Outputs already live in the app's documents directory. Keep this
       // working file usable by the native engine even under scoped storage;
       // the public copy survives uninstall independently of it.

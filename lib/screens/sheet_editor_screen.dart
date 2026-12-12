@@ -12,6 +12,7 @@ import 'package:share_plus/share_plus.dart';
 import '../models/doc_kind.dart';
 import '../models/office_template.dart';
 import '../providers/theme_provider.dart';
+import '../services/desktop_files.dart';
 import '../services/document_save_service.dart';
 import '../services/editor_draft.dart';
 import '../services/export_fonts.dart';
@@ -19,6 +20,7 @@ import '../services/public_pdf_save_service.dart';
 import '../services/recent_files_service.dart';
 import '../utils/error_logger.dart';
 import '../utils/format_utils.dart';
+import '../widgets/desktop_shortcuts.dart';
 import '../widgets/import_details.dart';
 import '../widgets/sheet/sheet_grid.dart';
 import '../widgets/sheet/sheet_grid_data.dart';
@@ -128,7 +130,8 @@ class _SheetEditorScreenState extends State<SheetEditorScreen> {
 
   AppColors _colors = AppColors(false);
 
-  String get _name => _convertedPath == null
+  String get _name => _convertedPath == null &&
+          (DesktopFiles.active == null || _workingPath == widget.path)
       ? widget.title ?? documentDisplayName(widget.path)
       : documentDisplayName(_workingPath);
   int get _sheet => _info?.active ?? 0;
@@ -1505,9 +1508,15 @@ class _SheetEditorScreenState extends State<SheetEditorScreen> {
   }
 
   /// Save, clearing the recovery copy once the file is written.
+  bool get _canSave =>
+      _book != null && !_busy && !_saving &&
+      (_dirty || _editing || _neverSaved ||
+          (_info != null && _convertedPath == null && _savesAsNewFile));
+
   Future<bool> _save() async {
     if (_book == null || _saving) return false;
     _commit(move: false);
+    if (_editing) return false;
     final location = context.read<ThemeProvider>().saveLocation;
     setState(() => _saving = true);
     try {
@@ -1528,11 +1537,14 @@ class _SheetEditorScreenState extends State<SheetEditorScreen> {
     final book = _book;
     if (book == null) return false;
     try {
-      final target = _savesAsNewFile
-          ? _convertedPath ?? await _newCopyPath()
-          : _neverSaved
-          ? _workingPath
-          : await DocumentSaveService.workingPathFor(_workingPath);
+      final target = await DocumentSaveService.editorTarget(
+        _workingPath,
+        isNew: _neverSaved,
+        convertedPath: _savesAsNewFile ? _convertedPath : null,
+        convertTo: _savesAsNewFile ? _saveFormat.code : null,
+        mobileCopy: _newCopyPath,
+      );
+      if (target == null || !mounted) return false;
       final warnings = await book.save(target, SheetFormat.forName(target) ?? SheetFormat.xlsx);
       if (_savesAsNewFile) _convertedPath = target;
       _neverSaved = false;
@@ -1543,6 +1555,9 @@ class _SheetEditorScreenState extends State<SheetEditorScreen> {
       final message = await DocumentSaveService.afterSave(workingPath: target, location: location);
       _snack(warnings.isEmpty ? message : '$message. ${warnings.join(' ')}');
       return true;
+    } on DesktopSaveException catch (e) {
+      _snack(e.message);
+      return false;
     } on SheetCoreException catch (e) {
       logDocumentError('SheetEditor.save', e, path: _workingPath);
       _snack('Could not save: ${e.message}');
@@ -1610,7 +1625,7 @@ class _SheetEditorScreenState extends State<SheetEditorScreen> {
         location: location,
         mimeType: DocKind.mimeTypeOf(file),
       );
-      _snack(['Saved a copy to $location/DocHelper.', ...warnings].join(' '));
+      _snack([DesktopFiles.active == null ? 'Saved a copy to $location/DocHelper.' : 'Saved a copy.', ...warnings].join(' '));
     } catch (e, stack) {
       logError('SheetEditor.saveCopyAs', e, stack);
       _snack('Could not save a copy: $e');
@@ -1646,19 +1661,28 @@ class _SheetEditorScreenState extends State<SheetEditorScreen> {
   Widget build(BuildContext context) {
     _colors = AppColors.of(context);
     return PopScope(
-      canPop: !_dirty && !_editing,
+      canPop: !_saving && !_dirty && !_editing,
       onPopInvokedWithResult: (didPop, _) {
-        if (didPop) return;
+        if (didPop || _saving) return;
         if (_editing) {
-          _cancelEditing();
-          return;
+          if (DesktopFiles.active == null) {
+            _cancelEditing();
+            return;
+          }
+          _commit(move: false);
+          if (_editing || !_dirty) return;
         }
         _onWillLeave();
       },
-      child: Scaffold(
-        backgroundColor: _colors.background,
-        appBar: _buildAppBar(),
-        body: SafeArea(top: false, child: _buildBody()),
+      child: editorShortcuts(
+        context,
+        save: _canSave ? _save : null,
+        saveCopy: _book != null && !_busy && !_saving ? _saveCopyAs : null,
+        child: Scaffold(
+          backgroundColor: _colors.background,
+          appBar: _buildAppBar(),
+          body: SafeArea(top: false, child: _buildBody()),
+        ),
       ),
     );
   }
@@ -1703,8 +1727,7 @@ class _SheetEditorScreenState extends State<SheetEditorScreen> {
           onPressed: info?.canRedo == true && !_busy ? _redo : null,
         ),
         TextButton(
-          onPressed: (_dirty || _neverSaved ||
-                  (info != null && _convertedPath == null && _savesAsNewFile)) && !_saving && !_busy && _book != null ? _save : null,
+          onPressed: _canSave ? _save : null,
           child: _saving
               ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
               : const Text('Save', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
