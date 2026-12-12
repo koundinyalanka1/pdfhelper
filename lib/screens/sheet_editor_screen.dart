@@ -22,6 +22,7 @@ import '../utils/error_logger.dart';
 import '../utils/format_utils.dart';
 import '../widgets/desktop_shortcuts.dart';
 import '../widgets/import_details.dart';
+import '../widgets/office_chart.dart';
 import '../widgets/sheet/sheet_grid.dart';
 import '../widgets/sheet/sheet_grid_data.dart';
 import 'archive_screen.dart';
@@ -1810,7 +1811,7 @@ class _SheetEditorScreenState extends State<SheetEditorScreen> {
     return Column(
       children: [
         if (_findOpen) _buildFindBar(),
-        _buildFormulaBar(),
+        if (!chart) _buildFormulaBar(),
         if (_busy)
           const LinearProgressIndicator(
             minHeight: 3,
@@ -1819,10 +1820,12 @@ class _SheetEditorScreenState extends State<SheetEditorScreen> {
           ),
         if (_editing && _typedFunction != null) _buildFunctionHints(),
         Expanded(
-          child: chart
+          child: chart && data.charts.isNotEmpty
+              ? ChartGallery(data.charts, key: ValueKey(data))
+              : chart
               ? Center(
                   child: Text(
-                    'This is a chart sheet. Its chart is kept but cannot be shown yet.',
+                    'This chart is preserved. A preview is unavailable for this chart type or data source.',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: _colors.textSecondary),
                   ),
@@ -1845,7 +1848,7 @@ class _SheetEditorScreenState extends State<SheetEditorScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
             child: Text(_status, style: TextStyle(color: _colors.textSecondary, fontSize: 12)),
           ),
-        if (!_editing) _buildToolbar(),
+        if (!_editing && !chart) _buildToolbar(),
         _buildTabs(),
       ],
     );
@@ -2024,6 +2027,22 @@ class _SheetEditorScreenState extends State<SheetEditorScreen> {
         child: ListView(
           scrollDirection: Axis.horizontal,
           children: [
+            if (_data!.charts.isNotEmpty)
+              button(Icons.bar_chart_rounded, 'View charts', () {
+                // Read chart sources again after cell edits or recalculation.
+                final charts = _data!.book.layout(_data!.sheet).charts;
+                if (charts.isEmpty) return;
+                showDialog<void>(
+                  context: context,
+                  builder: (_) => Dialog(
+                    insetPadding: const EdgeInsets.all(16),
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: ChartGallery(charts, dismissible: true),
+                    ),
+                  ),
+                );
+              }),
             button(Icons.functions_rounded, 'AutoSum', _autoSum),
             toggle(Icons.format_bold_rounded, 'Bold', s?.bold ?? false, () => _format({'bold': !(s?.bold ?? false)})),
             toggle(Icons.format_italic_rounded, 'Italic', s?.italic ?? false, () => _format({'italic': !(s?.italic ?? false)})),

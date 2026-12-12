@@ -41,7 +41,10 @@ Each presentation has four slides and speaker notes.
 | WordPerfect (WP, WP5, WP6, WPD) and Microsoft Works for Windows (WPS) | Import body text from WordPerfect 5, 6 and some Mac files, or Works documents with an MN0 or TEXT stream. Save a DOCX copy. Special characters and page layout may change. WPS Writer files still use the Word importer. |
 | Hangul (HWP 5 and HWPX) | Import the main paragraphs into a DOCX copy. Tables can be flattened or omitted. Older HWP and protected files are unsupported. PDF output needs system fonts for the document's language. |
 | Apple Pages (PAGES) | Import the body of supported XML and IWA packages into a DOCX copy. Text boxes, pictures, templates and page layout may be missing. Look for a saved preview in the original package. |
-| Early Excel worksheets (BIFF2–4), Excel 5/95 (XLS), binary Excel (XLSB), OpenOffice Calc (SXC), Lotus 1-2-3 (WKS and WK1), dBASE (DBF), SYLK (SLK and SYLK) and DIF | Import stored cell values and save an XLSX copy. Cached results can be stale. Dates may be serial numbers. Formula definitions, formatting, charts and database memo files are omitted. |
+| Excel 5/95 (XLS) | Save an XLSX copy with supported local formulas, number formats and row and column sizes. Other formulas keep their stored results, which can be stale. Charts and some styling are omitted. |
+| Excel Binary Workbook (XLSB) | Save an XLSX copy with stored results, number formats and row and column sizes. Formulas, charts and macros are omitted. |
+| PowerPoint 97–2003 (PPT) | Convert to PPTX with slide visibility and supported transitions. Check the layout. Legacy shape animations and sounds are omitted. |
+| Early Excel worksheets (BIFF2–4), OpenOffice Calc (SXC), Lotus 1-2-3 (WKS and WK1), dBASE (DBF), SYLK (SLK and SYLK) and DIF | Import stored cell values and save an XLSX copy. Cached results can be stale. Dates may be serial numbers. Formula definitions, formatting, charts and database memo files are omitted. |
 | Draw (ODG, OTG, FODG) and early OpenOffice Impress and Draw (SXI, STI, SXD, STD) | Open drawings and slides in Slides and save a new ODP. Some styles, embedded objects and effects can change. |
 | Visio drawings and templates (VSDX, VSDM, VSTX, VSTM) | Import basic geometry, labels and single-shape masters as slides. The ODP copy may omit symbols, connectors, layers and custom styles. Visio macros are excluded. |
 | XPS and OpenXPS (XPS, OXPS) | Import Unicode text, simple paths and some embedded PNG and JPEG images in reading order. The ODP copy uses a single page size. Check custom fonts, clipping and pictures before relying on the result. |
@@ -53,6 +56,31 @@ warnings and offers to save a copy. For iWork, HWPX, packaged drawings and
 fixed pages, **Browse original package** lists the source files and any
 saved preview. It is also available if import fails. Some previews show
 only a cover or the first page.
+
+### Formulas, charts and slide shows
+
+Enter `=LET(rows,FILTER(A2:B20,B2:B20>0),SORT(rows,2,-1))` in an
+empty part of a sheet to list positive amounts in descending order. Edit
+the first cell to change a result that fills several cells. If a cell
+blocks the output, the formula shows `#SPILL!` and leaves the existing
+value alone. A result can fill up to 100,000 cells within the workbook
+budget. Excel may open saved results as fixed array ranges.
+
+In an Excel workbook, open a chart tab or choose **View charts** on the
+sheet toolbar. **Show chart values** displays the data in a table. Simple
+local ranges reflect edits. Other sources use saved values when available.
+PowerPoint uses saved values. Previews cover column, bar, area, line,
+scatter, pie and doughnut charts. They show at most 12 series and 512
+points per series. Combination charts, secondary axes, custom styling and
+3D effects can be missing. Editing the chart definition is unsupported.
+
+In **Present**, tap, swipe, or use the arrow keys to move through builds
+and slides. Escape ends the show. PowerPoint supports whole-shape appear,
+fade, wipe and fly entrances and exits, plus fade, push, cover and wipe
+transitions. Reduced motion keeps the steps and skips the movement.
+Directions and timing can differ. Paragraph builds, motion paths, media
+and interactive triggers are outside this playback subset. Slide PDF
+exports are static and include supported chart previews.
 
 For imported documents, **Save** creates a separate file even before the
 first edit. Keep the original to preserve anything the importer cannot read.

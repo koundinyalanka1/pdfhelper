@@ -6,6 +6,25 @@ Start with [AGENTS.md](../AGENTS.md), [PLAN.md](../PLAN.md) and the
 [release steps](../README.md#validation-and-release). The October notes
 below are historical. Their working tree and release status have changed.
 
+- The Excel and PowerPoint compatibility changes require the matching
+  sheet and slide submodule revisions and the shared doc_opc chart reader.
+  Rebuild both native libraries. The older desktop archive described below
+  predates these changes.
+- Verified on Linux with optimized host libraries. Rust passed 207 shared
+  tests, 115 sheet tests and 50 slide tests. Two manual fixture writers
+  were ignored. The two Flutter plugins passed 11 tests. App tests passed
+  74 editor, chart, slide show, library and iWork cases and 14 additional
+  page imports with DOCHELPER_PAGE_SAMPLES set. Both plugins analyzed
+  cleanly. App analysis reported 117 informational notices.
+- For coverage, run test/compatibility/chart_show_test.dart and the sheet
+  and slide editor tests with both native library paths set. Check legacy
+  Excel and PowerPoint conversions against originals. XLSB still reads
+  stored formula results. Excel 5/95 handles local formulas only. Verify
+  saved array ranges in desktop Excel before relying on automatic resizing
+  in other applications. Supported chart previews use cached values or
+  current simple sheet ranges. Charts remain read-only. Use Present to
+  check entrance and exit steps, reduced motion and going back a step.
+  Recheck on macOS, Windows and Android before releasing.
 - [Desktop build instructions](../README.md#desktop-builds) cover Linux,
   Windows and macOS. Use Python 3.9+ on each host. Run
   `python3 scripts/build_desktop.py --test --package-dir build/desktop` to build,

@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_slide_core/flutter_slide_core.dart';
 
+import '../office_chart.dart';
+
 /// A picture of the deck by part name, once it has been decoded.
 typedef SlideImageLookup = ui.Image? Function(String part);
 
@@ -46,10 +48,15 @@ class SlidePainter extends CustomPainter {
     this.hiddenId,
     this.generation = 0,
     this.onSelect,
+    this.step,
+    this.elapsedMs = 0,
   });
 
   final ValueChanged<SlideItem>? onSelect;
   final SlideScene scene;
+  /// Null in the editor, where even shapes with entrances stay visible.
+  final int? step;
+  final int elapsedMs;
   final SlideImageLookup images;
 
   /// Show empty placeholders' prompts and outlines (the editor, not the
@@ -71,6 +78,8 @@ class SlidePainter extends CustomPainter {
       images,
       prompts: prompts,
       skipId: hiddenId,
+      step: step,
+      elapsedMs: elapsedMs,
     );
   }
 
@@ -121,6 +130,7 @@ class SlidePainter extends CustomPainter {
   @override
   bool shouldRepaint(SlidePainter old) =>
       old.scene != scene ||
+      old.step != step || old.elapsedMs != elapsedMs ||
       old.generation != generation ||
       old.prompts != prompts ||
       old.hiddenId != hiddenId;
@@ -134,6 +144,8 @@ void paintSlideScene(
   SlideImageLookup images, {
   bool prompts = false,
   int? skipId,
+  int? step,
+  int elapsedMs = 0,
 }) {
   final bounds = Rect.fromLTWH(0, 0, scene.width * s, scene.height * s);
   canvas.save();
@@ -145,7 +157,40 @@ void paintSlideScene(
   }
   for (final item in scene.items) {
     if (skipId != null && item.id != 0 && item.id == skipId) continue;
+    if (step == null || !item.editable || scene.effects.isEmpty) {
+      paintSlideItem(canvas, item, s, images, prompts: prompts);
+      continue;
+    }
+    // Apply the last started action. Before a first entrance the shape
+    // stays hidden, and before a first exit it is visible.
+    SlideEffect? current;
+    var visible = true;
+    for (final effect in scene.effects) {
+      if (effect.target != item.id) continue;
+      if (current == null) visible = effect.exit;
+      if (effect.step > step || (effect.step == step && effect.delay > elapsedMs)) break;
+      current = effect;
+    }
+    if (current == null && !visible) continue;
+    final progress = current == null || current.step < step || current.duration == 0
+        ? 1.0
+        : ((elapsedMs - current.delay) / current.duration).clamp(0.0, 1.0);
+    final amount = current?.exit == true ? 1.0 - progress : progress;
+    if (amount <= 0) continue;
+    canvas.save();
+    if (amount < 1) {
+      switch (current?.kind) {
+        case 'fly':
+          canvas.translate(0, (bounds.height - item.y * s) * (1 - amount));
+        case 'wipe':
+          canvas.clipRect(Rect.fromLTWH(item.x * s, item.y * s, item.w * s * amount, item.h * s));
+        case 'fade':
+          canvas.saveLayer(bounds, Paint()..color = Colors.white.withValues(alpha: amount));
+      }
+    }
     paintSlideItem(canvas, item, s, images, prompts: prompts);
+    if (amount < 1 && current?.kind == 'fade') canvas.restore();
+    canvas.restore();
   }
   canvas.restore();
 }
@@ -184,6 +229,8 @@ void paintSlideItem(
       }
       canvas.restore();
       _paintStrokes(canvas, paths, it.line, s);
+    case SlideItemKind.chart when it.chart != null:
+      OfficeChart(it.chart!).paint(canvas, box.size);
     case SlideItemKind.chart || SlideItemKind.other || SlideItemKind.diagram
         when it.fill == null:
       _paintStandIn(canvas, box, it.kind, s);

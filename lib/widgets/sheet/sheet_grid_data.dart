@@ -108,6 +108,8 @@ class SheetGridData {
   int generation = 0;
 
   SheetLayout? _layout;
+  List<Map<String, dynamic>> get charts => _layout?.charts ?? const [];
+
 
   /// Column [c]'s width in characters, as the file has it.
   double columnWidth(int c) =>

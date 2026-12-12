@@ -13,6 +13,7 @@ import 'package:pdfhelper/widgets/sheet/sheet_grid.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../support/chart_fixtures.dart';
 import '../support/fake_path_provider.dart';
 import '../support/store_zip.dart';
 
@@ -97,6 +98,27 @@ void main() {
     book.close();
     return path;
   }
+
+  testWidgets('view chart data on a worksheet and a separate chart tab', (tester) async {
+    final file = File('${root.path}/sales.xlsx')..writeAsBytesSync(storeZip(chartWorkbook()));
+    await tester.pumpWidget(app(SheetEditorScreen(path: file.path)));
+    await until(tester, find.byTooltip('View charts'));
+    await tester.tap(find.byTooltip('View charts'));
+    await tester.pumpAndSettle();
+    expect(find.text('Expenses'), findsOneWidget);
+    await tester.tap(find.byTooltip('Show chart values'));
+    await tester.pump();
+    expect(find.text('12.0'), findsOneWidget);
+    await tester.tap(find.byType(CloseButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Graph'));
+    await flush(tester);
+    expect(find.text('Expenses'), findsOneWidget);
+    expect(find.byType(SheetGrid), findsNothing);
+    await tester.tap(find.text('Sales'));
+    await flush(tester);
+    expect(find.byType(SheetGrid), findsOneWidget);
+  }, skip: !available);
 
   testWidgets('Numbers can save an XLSX without editing the original', (
     tester,

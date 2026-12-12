@@ -1549,6 +1549,13 @@ match:
   with a Unicode launch path and checked symbols and alignment in the
   Android libraries. Device and native Mac and Windows checks remain open.
 
+- **2026-12-12.** Added Excel 5/95 local formula conversion, XLS and XLSB
+  number formats and sizing, and 14 spreadsheet functions with bounded
+  array results. Added Excel chart tabs, a chart gallery with data tables,
+  PowerPoint chart previews and static vector chart PDF export. The slide
+  show uses whole-shape builds, transitions and reduced motion. PPT import
+  keeps hidden slides and selected transitions. See the hand-off for limits.
+
 ## Next steps (for the next session)
 
 Build and validate on macOS 14+ and Windows using the desktop checklist in

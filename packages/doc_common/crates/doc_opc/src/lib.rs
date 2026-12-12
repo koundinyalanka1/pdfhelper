@@ -14,6 +14,8 @@
 //! is refused as too large instead of filling memory. Going past a bound is
 //! a [`ZipError::TooLarge`] error naming the part.
 
+pub mod chart;
+
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
