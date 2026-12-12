@@ -1568,6 +1568,11 @@ match:
   series name editing and paragraph builds in PowerPoint. See the
   hand-off for the test runs and remaining limitations.
 
+- **2026-12-12.** Keep supported Excel 2–4 worksheet formulas, number
+  formats and sizes in XLSX copies. Preserve the 1904 date system when
+  converting workbooks. Compare recalculated copies of four Apache POI
+  Excel files with their original values in the optional import tests.
+
 ## Next steps (for the next session)
 
 Build and validate on macOS 14+ and Windows using the desktop checklist in

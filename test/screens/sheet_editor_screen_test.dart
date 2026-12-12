@@ -137,6 +137,47 @@ void main() {
     expect(find.byType(SheetGrid), findsOneWidget);
   }, skip: !available);
 
+  testWidgets('Excel 4 saves an editable XLSX and keeps the original worksheet', (tester) async {
+    final source = File('${root.path}/Estimate.xls');
+    List<int> record(int id, List<int> data) =>
+        [id & 255, id >> 8, data.length, 0, ...data];
+    // A1 contains 5. B1 stores the result 10 and the tokens for A1*2.
+    final original = [
+      ...record(0x409, [0, 0, 16, 0, 0, 0]),
+      ...record(0x22, [1, 0]), // Mac date system
+      ...record(0x41e, [0, 0, 7, ...'General'.codeUnits]),
+      ...record(0x41e, [0, 0, 10, ...'yyyy-mm-dd'.codeUnits]),
+      for (final index in [0, 1])
+        ...record(0x443, [0, index, ...List.filled(10, 0)]),
+      ...record(0x203, [1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 240, 63]),
+      ...record(0x203, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 20, 64]),
+      ...record(0x406, [
+        0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 36, 64, 0, 0,
+        8, 0, 0x44, 0, 0xc0, 0, 0x1e, 2, 0, 0x05,
+      ]),
+      ...record(10, []),
+    ];
+    source.writeAsBytesSync(original);
+    await tester.pumpWidget(app(SheetEditorScreen(path: source.path)));
+    await until(tester, find.text('XLS'));
+    expect(find.text('XLS'), findsOneWidget);
+    await tester.tap(find.text('Save'));
+    await until(tester, find.text('XLSX'));
+    expect(find.text('XLSX'), findsOneWidget);
+    final path = '${root.path}/documents/Edited/Estimate.xlsx';
+    final copy = (await tester.runAsync(() => SheetCore.open(path)))!;
+    try {
+      expect(copy.cell(0, 0, 1).formula, isTrue);
+      expect(copy.cell(0, 0, 1).text, '10');
+      expect(copy.cell(0, 1, 0).text, '1904-01-02');
+      copy.setCell(0, 0, 0, '12');
+      expect(copy.cell(0, 0, 1).text, '24');
+      expect(source.readAsBytesSync(), original);
+    } finally {
+      copy.close();
+    }
+  }, skip: !available);
+
   testWidgets('Calc saves a separate copy with live formulas and typed dates', (tester) async {
     final source = File('${root.path}/Shift.sxc');
     final original = storeZip({'content.xml':

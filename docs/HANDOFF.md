@@ -10,29 +10,39 @@ below are historical. Their working tree and release status have changed.
   submodules and the shared doc_opc chart code. Rebuild the native
   libraries together. The older Linux and Android runs below describe
   earlier revisions.
-- Optimized Linux runs passed 211 shared Rust tests, 121 sheet tests and
+- Optimized Linux runs passed 211 shared Rust tests, 122 sheet tests and
   52 slide tests. Two manual fixture writers were ignored. The two
-  Flutter plugins passed 11 tests. The app passed 104 tests covering
-  the editors, library, chart edits, slide shows, iWork, page imports
-  and seven XLSB files. Both plugins analyzed cleanly. App analysis
+  Flutter plugins passed 11 tests. The app passed 109 tests covering
+  the editors, library, chart edits, slide shows, iWork, page imports,
+  four XLS files and seven XLSB files. The four XLS conversions retained
+  all 270 formulas and matched the original values across 1,255 cells
+  after recalculation. Both plugins analyzed cleanly. App analysis
   reported 118 informational notices. The shared suite passed with
   RUST_TEST_THREADS=1 after the Android builds finished. During builds
   the XML timing test exceeded its limit and a mutation test lost its
   /proc memory reading as the worker exited. Both limits are unchanged.
-- The Linux x64 release passed 71 tests covering desktop, backup, OCR,
+- The Linux x64 release passed 72 tests covering desktop, backup, OCR,
   PDF and Office editing. Some also run in the app suite. Its archive
   matched the built bundle on extraction. All 137 bindings resolved.
-  The extracted libraries passed a repeat run of 20 Office tests.
+  The extracted libraries passed a repeat run of 25 Office tests.
   The Android debug APK passed signature and ZIP alignment checks. All
   137 symbols were present on each of three ABIs. The 33 ELF64 libraries
-  passed the 16 KB checks. Device playback and native macOS and Windows
-  validation remain open.
+  passed the 16 KB checks. The code and read-only data sections in all
+  18 packaged engine libraries matched the local builds. Device playback
+  and native macOS and Windows validation remain open.
 - Run test/compatibility/chart_show_test.dart and both editor screen tests
   with the rebuilt libraries. Set DOCHELPER_XLSB_SAMPLES to the directory
   containing the calamine XLSB fixtures for binary_sheet_test.dart.
+  For the original Excel cases set DOCHELPER_XLS_SAMPLES to the Apache
+  POI test-data/spreadsheet directory with testEXCEL_3.xls, testEXCEL_4.xls,
+  testEXCEL_5.xls and testEXCEL_95.xls. The test checks the displayed
+  values after a full recalculation as well as the formula counts.
   DOCHELPER_IWORK_SAMPLES and DOCHELPER_PAGE_SAMPLES enable the other
   local import suites. Sample documents stay outside version control.
-- XLSB and Excel 5/95 retain supported local formulas. SXC keeps basic
+- XLSB, Excel 2–4 worksheets and Excel 5/95 workbooks retain supported
+  local formulas. XLSX conversion preserves the 1904 date system. The
+  earlier BIFF cases cover single worksheets. Excel 4 workbook containers
+  and legacy charts remain outside this import path. SXC keeps basic
   expressions, repeated relative references, dates, durations and
   percentages. Unsupported formulas keep stored results when available.
   Save converts these files to a separate XLSX. The editor shows the

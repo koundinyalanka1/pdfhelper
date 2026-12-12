@@ -425,7 +425,7 @@ const _formats = [
     DocKind.sheet,
     'Excel 2–95 and 97–2003',
     'xls xlt et ett',
-    'Save as XLSX. Excel 5/95 keeps supported local formulas, number formats and sizes. Earlier sheets and unsupported formulas use stored values.',
+    'Save as XLSX. Excel 2–95 keeps supported local formulas, number formats and sizes. Unsupported formulas use stored values.',
   ),
   _FormatGroup(
     DocKind.sheet,
