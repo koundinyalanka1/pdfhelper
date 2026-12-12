@@ -285,6 +285,70 @@ void main() {
     expect(File(path).readAsBytesSync(), original);
   }, skip: !available);
 
+  testWidgets('Keynote saves an editable ODP and keeps the original', (
+    tester,
+  ) async {
+    final file = File('${root.path}/Talk.key');
+    final before = storeZip({
+      'index.apxl': '<presentation><slide-list><slide><page><drawables>'
+          '<shape><text><text-storage><text-body><p>Winter plan</p></text-body>'
+          '</text-storage></text></shape></drawables></page></slide>'
+          '</slide-list></presentation>',
+    });
+    file.writeAsBytesSync(before);
+    await tester.pumpWidget(app(SlideEditorScreen(path: file.path)));
+    await until(tester, find.text('Keynote · 1 slide'));
+    await tester.tap(find.byTooltip('More'));
+    await settle(tester);
+    expect(find.text('Browse original package'), findsOneWidget);
+    await tester.tap(find.text('Import details'));
+    await settle(tester);
+    expect(find.text('Keynote import'), findsOneWidget);
+    await tester.tap(find.text('Save ODP copy'));
+    await tester.pump();
+    await until(tester, find.text('ODP · 1 slide'));
+    final saved = '${root.path}/documents/Edited/Talk.odp';
+    final copy = await tester.runAsync(() => SlideCore.open(saved));
+    expect(copy!.plainText(), contains('Winter plan'));
+    copy.close();
+    expect(file.readAsBytesSync(), before);
+  }, skip: !available);
+
+  testWidgets('a Draw file can be converted even without edits', (tester) async {
+    final file = File('${root.path}/map.fodg')
+      ..writeAsStringSync(
+        '<office:document '
+        'xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" '
+        'xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" '
+        'xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" '
+        'xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" '
+        'office:mimetype="application/vnd.oasis.opendocument.graphics">'
+        '<office:body><office:drawing><draw:page draw:name="Plan">'
+        '<draw:frame svg:width="10cm" svg:height="2cm">'
+        '<draw:text-box><text:p>Entrance</text:p></draw:text-box></draw:frame>'
+        '</draw:page></office:drawing></office:body></office:document>',
+      );
+    final original = file.readAsBytesSync();
+    await tester.pumpWidget(app(SlideEditorScreen(path: file.path)));
+    await flush(tester);
+    await until(tester, find.text('FODG · 1 slide'));
+    await tester.tap(find.byTooltip('More'));
+    await settle(tester);
+    expect(find.text('Browse original package'), findsNothing);
+    await tester.tap(find.text('Import details'));
+    await settle(tester);
+    expect(find.text('FODG import'), findsOneWidget);
+    await tester.tap(find.text('Save ODP copy'));
+    await tester.pump();
+    await until(tester, find.text('ODP · 1 slide'));
+    final saved = '${root.path}/documents/Edited/map.odp';
+    final copy = await tester.runAsync(() => SlideCore.open(saved));
+    expect(copy!.info().format, 'odp');
+    expect(copy.plainText(), contains('Entrance'));
+    copy.close();
+    expect(file.readAsBytesSync(), original);
+  }, skip: !available);
+
   testWidgets('a flat OpenDocument presentation is saved as a new .odp', (
     tester,
   ) async {

@@ -10,6 +10,61 @@ below are historical. Their working tree and release status have changed.
   the editors' in-memory documents. See the [format table](../README.md#start-a-document-or-open-an-older-file)
   for text imports, stored-value imports and package previews. Use Open file
   for Keynote. The storage scan deliberately ignores the shared `.key` suffix.
+- After changing `packages/doc_common/crates/doc_iwork/`, rebuild the
+  Word, Sheet and Slide host libraries and run `bash scripts/build_libs.sh android`.
+  Gradle checks every non-PDF engine against the newest shared sources.
+  The Bash build stages all three ABIs before copying them so cached
+  engines also pass this check. The shared crate handles bounded XML
+  and IWA input, table tiles and slide order. Open a Numbers workbook with
+  multiple tables and try **More → Import details → Save XLSX copy**.
+  Check **Save ODP copy** with Keynote. Compare the originals and copies
+  on a device. Speaker notes and master text must stay out of the copy.
+  The next gaps are Keynote pictures and inherited styles, Numbers date
+  formatting, and packages containing only previews or older APXL content.
+- Rebuild the Word plugin after changes in `word_core/src/legacy/`. The
+  importers for WordPerfect, Microsoft Works, Hangul and Pages read the
+  main text into a new DOCX. Word for DOS 5.0 uses the Write reader.
+  Try **More → Import details** and **Save DOCX copy** before editing.
+  Check **Browse original package** on Pages and HWPX if the body is missing.
+  Verify Korean text in the editor and exported PDF with Android fonts.
+- For public sample tests, build host Word, Sheet, Slide and PDF libraries and
+  load the environment from `scripts/build_libs.sh env`. Install system
+  fonts covering Korean. From the app root run
+
+  ```bash
+  python3 scripts/download_compatibility_corpus.py
+  export DOCHELPER_WORD_SAMPLES="$PWD/build/compatibility/word"
+  export DOCHELPER_PAGE_SAMPLES="$PWD/build/compatibility/pages"
+  export DOCHELPER_IWORK_SAMPLES="$PWD/build/compatibility/iwork"
+  flutter test test/compatibility
+  ```
+
+  The iWork checks include 13 Numbers workbooks and six Keynote decks
+  that convert and reopen. Nine fixtures exercise the unsupported paths,
+  including protected, empty and master-only documents. The tests check
+  worksheet names, cell types, values, positions, slide text, order, PDF
+  export and original bytes. Some older APXL files contain hidden example
+  text in unreferenced placeholders. Do not copy it to the presentation.
+
+  The first Word run converted 21 samples from LibreOffice, Apache Tika
+  and hwpxlib. Five had no readable body, one was protected and six used
+  unsupported versions or formats. The suite checks those 12 refusals
+  separately. It checks for known text before and after conversion, and
+  for unchanged original bytes. These checks do not compare visual layout.
+- Rebuild Slide for the host and Android after changes in
+  `slide_core/src/portable/`. Draw and early OpenOffice packages reuse
+  the ODP reader. Visio and XPS build new ODP pages. Check **Import details**,
+  saving before any edits, and **Browse original package** on a phone.
+  The [format table](../README.md#start-a-document-or-open-an-older-file)
+  describes the supported subsets.
+- With the host libraries loaded, point `DOCHELPER_PAGE_SAMPLES` at a folder
+  of readable examples and run `flutter test test/compatibility/page_import_test.dart`.
+  The check creates copies and PDFs in a temporary folder. The first run
+  used six LibreOffice Draw and Impress files, five Apache POI and libvisio
+  diagrams, Microsoft's sample1.xps, and the Artifex tiger and colorcirc
+  drawings. Keep samples outside Git. Compare rendered pages as well as
+  text and counts. The colorcirc labels use private-use characters and
+  can appear as boxes. Grouped Visio stencils, XPS font mapping and clipping need work.
 - Rebuild Word and Sheet for the host and Android. Their new import paths
   are in `word_core/src/bookshelf.rs` and `sheet_core/src/vintage.rs` plus
   `vintage/packaged.rs`. Test the Files flow in

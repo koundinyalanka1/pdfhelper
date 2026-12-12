@@ -9,8 +9,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_text_core/flutter_text_core.dart';
 import 'package:pdfhelper/providers/theme_provider.dart';
 import 'package:pdfhelper/screens/archive_screen.dart';
+import 'package:pdfhelper/screens/document_editor_screen.dart';
+import 'package:pdfhelper/screens/sheet_editor_screen.dart';
+import 'package:pdfhelper/screens/slide_editor_screen.dart';
 import 'package:pdfhelper/screens/text_editor_screen.dart';
 import 'package:pdfhelper/services/document_save_service.dart';
+import 'package:pdfhelper/services/draft_service.dart';
+import 'package:pdfhelper/services/editor_draft.dart';
 import 'package:pdfhelper/services/public_pdf_save_service.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -133,19 +138,29 @@ void main() {
     paths = FakePathProvider.install(root);
     SharedPreferences.setMockInitialValues({});
     PublicPdfSaveService.resetForTesting();
+    EditorDraft.serviceOverride = DraftService(
+      directory: Directory('${root.path}/Drafts'),
+    );
     DocumentSaveService.publishOverride = false;
     navigator = GlobalKey<NavigatorState>();
   });
 
   tearDown(() {
     messenger.setMockMethodCallHandler(storage, null);
+    EditorDraft.serviceOverride = null;
     DocumentSaveService.publishOverride = null;
     FakePathProvider.restore();
     root.deleteSync(recursive: true);
   });
 
   /// Open [path] in the archive screen, over a home screen to come back to.
-  Future<void> open(WidgetTester tester, String path) async {
+  Future<void> open(
+    WidgetTester tester,
+    String path, {
+    bool slides = false,
+    bool sheets = false,
+    bool word = false,
+  }) async {
     tester.view.physicalSize = const Size(800, 1600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -159,7 +174,14 @@ void main() {
       ),
     );
     navigator.currentState!.push(
-      MaterialPageRoute<void>(builder: (_) => ArchiveScreen(path: path)),
+      MaterialPageRoute<void>(
+        builder: (_) {
+          if (word) return DocumentEditorScreen(path: path);
+          if (sheets) return SheetEditorScreen(path: path);
+          if (slides) return SlideEditorScreen(path: path);
+          return ArchiveScreen(path: path);
+        },
+      ),
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
@@ -239,6 +261,50 @@ void main() {
       await open(tester, file.path);
       await until(tester, find.text('Open embedded PDF'));
       expect(find.text('View saved picture'), findsNothing);
+    });
+
+    for (final ext in ['numbers', 'key']) {
+      testWidgets('$ext with only a preview can still open the PDF', (tester) async {
+        final file = File('${root.path}/Preview.$ext')
+          ..writeAsBytesSync(_storedZip([
+            const _ZipEntry('QuickLook/Preview.pdf', 'pdf'),
+          ]));
+        await open(tester, file.path, sheets: ext == 'numbers', slides: ext == 'key');
+        final browse = find.text('Browse original package');
+        await until(tester, browse);
+        await tester.tap(browse);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        await until(tester, find.text('Open embedded PDF'));
+      });
+    }
+
+    testWidgets('Pages with only a preview can still open the PDF', (tester) async {
+      final file = File('${root.path}/Preview.pages')
+        ..writeAsBytesSync(_storedZip([
+          const _ZipEntry('QuickLook/Preview.pdf', 'pdf'),
+        ]));
+      await open(tester, file.path, word: true);
+      final browse = find.text('Browse original package');
+      await until(tester, browse);
+      await tester.tap(browse);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await until(tester, find.text('Open embedded PDF'));
+    });
+
+    testWidgets('a failed page import still offers the original preview', (tester) async {
+      final file = File('${root.path}/Art.odg')
+        ..writeAsBytesSync(_storedZip([
+          const _ZipEntry('Thumbnails/thumbnail.png', 'thumbnail'),
+        ]));
+      await open(tester, file.path, slides: true);
+      final browse = find.text('Browse original package');
+      await until(tester, browse);
+      await tester.tap(browse);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await until(tester, find.text('View saved thumbnail'));
     });
 
     testWidgets('Draw marks an embedded thumbnail as a thumbnail', (tester) async {

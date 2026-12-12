@@ -5,6 +5,38 @@ import 'package:pdfhelper/models/doc_kind.dart';
 import 'package:pdfhelper/utils/format_utils.dart';
 
 void main() {
+  test('recognises unnamed WordPerfect, DOS Word and packaged text files', () {
+    final wp = [255, 87, 80, 67, 16, 0, 0, 0, 1, 10, 2, 1, 0, 0, 0, 0];
+    expect(DocKind.sniff(wp), DocKind.word);
+    wp[9] = 3;
+    expect(DocKind.sniff(wp), isNot(DocKind.word));
+    final dos = [0x31, 0xbe, 0, 0, 0, 0xab, ...List.filled(12, 0)];
+    expect(DocKind.sniff(dos), DocKind.word);
+    for (final signature in [
+      'mimetypeapplication/hwp+zip',
+      'Index/Document.iwa',
+      'QuickLook/Preview.pdf%PDF-1.7 index.xml',
+    ]) {
+      final head = [80, 75, 3, 4, ...List.filled(26, 0), ...signature.codeUnits];
+      expect(DocKind.sniff(head), DocKind.word, reason: signature);
+    }
+  });
+
+  test('recognises unnamed fixed pages, diagrams and Draw documents', () {
+    for (final signature in [
+      'visio/document.xml',
+      'FixedDocSeq.fdseq',
+      'mimetypeapplication/vnd.oasis.opendocument.graphics-template',
+      'mimetypeapplication/vnd.sun.xml.impress',
+      'mimetypeapplication/vnd.sun.xml.draw.template',
+    ]) {
+      final head = [80, 75, 3, 4, ...List.filled(26, 0), ...signature.codeUnits];
+      expect(DocKind.sniff(head), DocKind.slides, reason: signature);
+    }
+    expect(DocKind.hasPagePackage('map.FODG'), isFalse);
+    expect(DocKind.hasPagePackage('map.ODG'), isTrue);
+  });
+
   test('kinds come from extensions, case-insensitively', () {
     expect(DocKind.ofPath('/a/Report.PDF'), DocKind.pdf);
     expect(DocKind.ofPath('letter.docx'), DocKind.word);
@@ -164,8 +196,7 @@ void main() {
       expect(DocKind.sniff(flat('text-template')), DocKind.word);
       // A name never overrides what the content says.
       expect(DocKind.sniff(flat('presentation'), name: 'a.fodt'), DocKind.slides);
-      // Drawings and charts are not documents DocHelper opens.
-      expect(DocKind.sniff(flat('graphics')), isNull);
+      expect(DocKind.sniff(flat('graphics')), DocKind.slides);
       expect(DocKind.sniff(flat('chart'), name: 'a.fodt'), isNull);
     });
 

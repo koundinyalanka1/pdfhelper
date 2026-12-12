@@ -19,8 +19,10 @@ import '../services/public_pdf_save_service.dart';
 import '../services/recent_files_service.dart';
 import '../utils/error_logger.dart';
 import '../utils/format_utils.dart';
+import '../widgets/import_details.dart';
 import '../widgets/sheet/sheet_grid.dart';
 import '../widgets/sheet/sheet_grid_data.dart';
+import 'archive_screen.dart';
 
 /// Spots the keyboard's Enter in a multi-line field (a single line break
 /// typed at the cursor), drops it and calls [onEnter] instead. Pasted text
@@ -1424,7 +1426,7 @@ class _SheetEditorScreenState extends State<SheetEditorScreen> {
   /// are never written to, whatever the engine found in them.
   bool get _savesAsNewFile =>
       _needsWorkbookCopy ||
-      const {'xls', 'xlt', 'et', 'ett', 'fods', 'sxc', 'xlsb',
+      const {'xls', 'xlt', 'et', 'ett', 'fods', 'sxc', 'xlsb', 'numbers',
         'dbf', 'wk1', 'wks', 'dif', 'slk', 'sylk'}.contains(DocKind.extensionOf(_workingPath)) ||
       !(_info?.writesBack ?? true) ||
       (_openedFromDraft &&
@@ -1463,6 +1465,29 @@ class _SheetEditorScreenState extends State<SheetEditorScreen> {
     } finally {
       _convertToWorkbook = false;
     }
+  }
+
+  bool get _hasSourcePackage => DocKind.hasSheetPackage(widget.path);
+
+  Future<void> _showImportDetails() async {
+    final info = _info;
+    if (info == null) return;
+    final save = await showImportDetails(
+      context,
+      source: info.importedFrom ?? DocKind.extensionOf(widget.path),
+      destination: _saveFormat.code,
+      warnings: info.warnings,
+      canSaveCopy: _convertedPath == null && !_saving && !_busy,
+    );
+    if (save == true && mounted) await _save();
+  }
+
+  void _browsePackage() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ArchiveScreen(path: widget.path, title: widget.title),
+      ),
+    );
   }
 
   String? _convertedPath;
@@ -1643,7 +1668,10 @@ class _SheetEditorScreenState extends State<SheetEditorScreen> {
     final subtitle = info == null
         ? null
         : [
-            (info.format ?? _saveFormat).code.toUpperCase(),
+            if (info.importedFrom == 'numbers' && _convertedPath == null)
+              'NUMBERS'
+            else
+              (info.format ?? _saveFormat).code.toUpperCase(),
             if (_dirty) 'Edited',
           ].join(' · ');
     return AppBar(
@@ -1687,6 +1715,8 @@ class _SheetEditorScreenState extends State<SheetEditorScreen> {
           onSelected: (value) => switch (value) {
             'find' => setState(() => _findOpen = !_findOpen),
             'goto' => _goTo(),
+            'details' => _showImportDetails(),
+            'package' => _browsePackage(),
             'share' => _share(),
             'shareCsv' => _share(as: 'csv'),
             'sharePdf' => _share(as: 'pdf'),
@@ -1698,15 +1728,19 @@ class _SheetEditorScreenState extends State<SheetEditorScreen> {
             }),
             _ => null,
           },
-          itemBuilder: (_) => const [
-            PopupMenuItem(value: 'find', child: Text('Find and replace')),
-            PopupMenuItem(value: 'goto', child: Text('Go to cell')),
-            PopupMenuItem(value: 'share', child: Text('Share')),
-            PopupMenuItem(value: 'sharePdf', child: Text('Share as PDF')),
-            PopupMenuItem(value: 'shareCsv', child: Text('Share this sheet as CSV')),
-            PopupMenuItem(value: 'copyAs', child: Text('Save a copy as…')),
-            PopupMenuItem(value: 'recalc', child: Text('Recalculate')),
-            PopupMenuItem(value: 'zoomReset', child: Text('Zoom to 100%')),
+          itemBuilder: (_) => [
+            if (info != null && !info.writesBack && info.warnings.isNotEmpty)
+              const PopupMenuItem(value: 'details', child: Text('Import details')),
+            if (_hasSourcePackage)
+              const PopupMenuItem(value: 'package', child: Text('Browse original package')),
+            const PopupMenuItem(value: 'find', child: Text('Find and replace')),
+            const PopupMenuItem(value: 'goto', child: Text('Go to cell')),
+            const PopupMenuItem(value: 'share', child: Text('Share')),
+            const PopupMenuItem(value: 'sharePdf', child: Text('Share as PDF')),
+            const PopupMenuItem(value: 'shareCsv', child: Text('Share this sheet as CSV')),
+            const PopupMenuItem(value: 'copyAs', child: Text('Save a copy as…')),
+            const PopupMenuItem(value: 'recalc', child: Text('Recalculate')),
+            const PopupMenuItem(value: 'zoomReset', child: Text('Zoom to 100%')),
           ],
         ),
       ],
@@ -1723,7 +1757,7 @@ class _SheetEditorScreenState extends State<SheetEditorScreen> {
     final error = _error;
     if (error != null) {
       return Center(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1736,6 +1770,14 @@ class _SheetEditorScreenState extends State<SheetEditorScreen> {
               ),
               const SizedBox(height: 6),
               Text(error, textAlign: TextAlign.center, style: TextStyle(color: _colors.textSecondary)),
+              if (_hasSourcePackage) ...[
+                const SizedBox(height: 16),
+                OutlinedButton.icon(
+                  onPressed: _browsePackage,
+                  icon: const Icon(Icons.folder_open_rounded),
+                  label: const Text('Browse original package'),
+                ),
+              ],
             ],
           ),
         ),

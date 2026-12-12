@@ -21,8 +21,10 @@ import '../services/public_pdf_save_service.dart';
 import '../services/recent_files_service.dart';
 import '../utils/error_logger.dart';
 import '../utils/format_utils.dart';
+import '../widgets/import_details.dart';
 import '../widgets/slide/slide_images.dart';
 import '../widgets/slide/slide_painter.dart';
+import 'archive_screen.dart';
 import 'slide_show_screen.dart';
 
 /// Opens, edits and saves a presentation: the slide large, a strip of
@@ -206,7 +208,10 @@ class _SlideEditorScreenState extends State<SlideEditorScreen> {
               found!.draft.snapshotPath,
               name: '${DocKind.titleOf(_name)}.${found.draft.document.format}',
             )
-          : await SlideCore.open(widget.path, name: _name);
+          : await SlideCore.open(
+              widget.path,
+              name: DocKind.hasPagePackage(widget.path) ? widget.path : _name,
+            );
       if (!mounted) {
         deck.close();
         return;
@@ -1137,7 +1142,8 @@ class _SlideEditorScreenState extends State<SlideEditorScreen> {
   /// save format ([SlideDeckInfo.saveFormat]), next to the app's other
   /// edited files. PowerPoint 97-2003 and WPS decks become PowerPoint decks
   /// (`.pptx`), and flat OpenDocument presentations (`.fodp`) packaged ones
-  /// (`.odp`). Files with those names are never written to, whatever the
+  /// (`.odp`). Drawing and fixed-page imports also become ODP copies.
+  /// Files with those names are never written to, whatever the
   /// engine found in them.
   bool get _savesAsNewFile =>
       const {
@@ -1147,11 +1153,35 @@ class _SlideEditorScreenState extends State<SlideEditorScreen> {
         'dps',
         'dpt',
         'fodp',
+        ...DocKind.importedPageExtensions,
       }.contains(DocKind.extensionOf(_workingPath)) ||
       !(_info?.writesBack ?? true) ||
       (_openedFromDraft &&
           !const {'pptx', 'pptm', 'ppsx', 'ppsm', 'potx', 'potm', 'odp', 'otp'}
               .contains(DocKind.extensionOf(_workingPath)));
+
+  bool get _hasSourcePackage => DocKind.hasPagePackage(widget.path);
+
+  Future<void> _showImportDetails() async {
+    final info = _info;
+    if (info == null) return;
+    final save = await showImportDetails(
+      context,
+      source: info.format,
+      destination: info.saveFormat,
+      warnings: info.warnings,
+      canSaveCopy: _convertedPath == null && !_saving,
+    );
+    if (save == true && mounted) await _save();
+  }
+
+  void _browsePackage() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ArchiveScreen(path: widget.path, title: widget.title),
+      ),
+    );
+  }
 
   String? _convertedPath;
 
@@ -1394,10 +1424,13 @@ class _SlideEditorScreenState extends State<SlideEditorScreen> {
     final subtitle = info == null
         ? null
         : [
-            (DocKind.extensionOf(_workingPath).isEmpty
-                    ? 'pptx'
-                    : DocKind.extensionOf(_workingPath))
-                .toUpperCase(),
+            if (DocKind.extensionOf(_workingPath) == 'key')
+              'Keynote'
+            else
+              (DocKind.extensionOf(_workingPath).isEmpty
+                      ? info.format
+                      : DocKind.extensionOf(_workingPath))
+                  .toUpperCase(),
             '${info.slideCount} slide${info.slideCount == 1 ? '' : 's'}',
             if (_dirty) 'Edited',
           ].join(' · ');
@@ -1468,6 +1501,8 @@ class _SlideEditorScreenState extends State<SlideEditorScreen> {
           tooltip: 'More',
           enabled: _deck != null,
           onSelected: (value) => switch (value) {
+            'details' => _showImportDetails(),
+            'package' => _browsePackage(),
             'notes' => _editNotes(),
             'copy' => _copyAll(),
             'share' => _share(),
@@ -1476,13 +1511,23 @@ class _SlideEditorScreenState extends State<SlideEditorScreen> {
             'copyAs' => _saveCopyAs(),
             _ => null,
           },
-          itemBuilder: (_) => const [
-            PopupMenuItem(value: 'notes', child: Text('Speaker notes')),
-            PopupMenuItem(value: 'copy', child: Text('Copy all text')),
-            PopupMenuItem(value: 'share', child: Text('Share')),
-            PopupMenuItem(value: 'sharePdf', child: Text('Share as PDF')),
-            PopupMenuItem(value: 'shareText', child: Text('Share as text')),
-            PopupMenuItem(value: 'copyAs', child: Text('Save a copy as…')),
+          itemBuilder: (_) => [
+            const PopupMenuItem(value: 'notes', child: Text('Speaker notes')),
+            const PopupMenuItem(value: 'copy', child: Text('Copy all text')),
+            const PopupMenuItem(value: 'share', child: Text('Share')),
+            const PopupMenuItem(value: 'sharePdf', child: Text('Share as PDF')),
+            const PopupMenuItem(value: 'shareText', child: Text('Share as text')),
+            const PopupMenuItem(value: 'copyAs', child: Text('Save a copy as…')),
+            if (info != null && !info.writesBack && info.warnings.isNotEmpty)
+              const PopupMenuItem(
+                value: 'details',
+                child: Text('Import details'),
+              ),
+            if (_hasSourcePackage)
+              const PopupMenuItem(
+                value: 'package',
+                child: Text('Browse original package'),
+              ),
           ],
         ),
       ],
@@ -1494,7 +1539,7 @@ class _SlideEditorScreenState extends State<SlideEditorScreen> {
     final error = _error;
     if (error != null || _deck == null) {
       return Center(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1506,6 +1551,14 @@ class _SlideEditorScreenState extends State<SlideEditorScreen> {
                 textAlign: TextAlign.center,
                 style: TextStyle(color: _colors.textPrimary, fontSize: 15),
               ),
+              if (_hasSourcePackage) ...[
+                const SizedBox(height: 16),
+                OutlinedButton.icon(
+                  onPressed: _browsePackage,
+                  icon: const Icon(Icons.folder_open_rounded),
+                  label: const Text('Browse original package'),
+                ),
+              ],
             ],
           ),
         ),

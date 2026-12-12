@@ -23,9 +23,11 @@ import '../services/recent_files_service.dart';
 import '../utils/error_logger.dart';
 import '../utils/format_utils.dart';
 import '../utils/readable_color.dart';
+import '../widgets/import_details.dart';
 import '../widgets/word/doc_blocks.dart';
 import '../widgets/word/doc_style.dart';
 import '../widgets/word/para_controller.dart';
+import 'archive_screen.dart';
 import 'pdf_viewer_screen.dart';
 
 /// Opens, edits and saves a Word document through the word-processing
@@ -184,7 +186,10 @@ class _DocumentEditorScreenState extends State<DocumentEditorScreen> {
               found!.draft.snapshotPath,
               name: '${DocKind.titleOf(_name)}.${found.draft.document.format}',
             )
-          : await WordCore.open(widget.path, name: _name);
+          : await WordCore.open(
+              widget.path,
+              name: _hasSourcePackage ? widget.path : _name,
+            );
       if (!mounted) {
         doc.close();
         return;
@@ -196,8 +201,9 @@ class _DocumentEditorScreenState extends State<DocumentEditorScreen> {
       _reload(edited: false);
       setState(() => _loading = false);
       final warnings = _info!.warnings;
-      if (warnings.isNotEmpty) _snack(warnings.first);
-      if (_savesAsNewFile) {
+      if (warnings.isNotEmpty) {
+        _snack(warnings.first);
+      } else if (_savesAsNewFile) {
         _snack('This file will be saved as $_saveFormatPhrase.');
       }
       if (widget.isNew) {
@@ -1023,6 +1029,29 @@ class _DocumentEditorScreenState extends State<DocumentEditorScreen> {
   /// public copy.
   String? _convertedPath;
 
+  bool get _hasSourcePackage => DocKind.hasWordPackage(widget.path);
+
+  void _browsePackage() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ArchiveScreen(path: widget.path, title: widget.title),
+      ),
+    );
+  }
+
+  Future<void> _showImportDetails() async {
+    final info = _info;
+    if (info == null) return;
+    final save = await showImportDetails(
+      context,
+      source: info.format,
+      destination: info.saveFormat,
+      warnings: info.warnings,
+      canSaveCopy: _convertedPath == null && !_saving,
+    );
+    if (save == true && mounted) await _save();
+  }
+
   Future<String> _newCopyPath() async {
     final dir = Directory(
       '${(await getApplicationDocumentsDirectory()).path}/Edited',
@@ -1327,7 +1356,10 @@ class _DocumentEditorScreenState extends State<DocumentEditorScreen> {
     _shownDirty = _dirty;
     final subtitle = info == null
         ? null
-        : [info.format.toUpperCase(), if (_dirty) 'Edited'].join(' · ');
+        : [
+            (_convertedPath == null ? info.format : info.saveFormat).toUpperCase(),
+            if (_dirty) 'Edited',
+          ].join(' · ');
     return AppBar(
       backgroundColor: _colors.cardBackground,
       foregroundColor: _colors.textPrimary,
@@ -1386,6 +1418,8 @@ class _DocumentEditorScreenState extends State<DocumentEditorScreen> {
           tooltip: 'More',
           enabled: _doc != null,
           onSelected: (value) => switch (value) {
+            'details' => _showImportDetails(),
+            'package' => _browsePackage(),
             'find' => setState(() => _findOpen = !_findOpen),
             'outline' => _showOutline(),
             'count' => _showCounts(),
@@ -1399,18 +1433,30 @@ class _DocumentEditorScreenState extends State<DocumentEditorScreen> {
             'zoomOut' => setState(() => _zoom = math.max(_zoom - 0.15, 0.55)),
             _ => null,
           },
-          itemBuilder: (_) => const [
-            PopupMenuItem(value: 'find', child: Text('Find and replace')),
-            PopupMenuItem(value: 'outline', child: Text('Headings')),
-            PopupMenuItem(value: 'count', child: Text('Word count')),
-            PopupMenuItem(value: 'copy', child: Text('Copy all text')),
-            PopupMenuItem(value: 'pageView', child: Text('Page view')),
-            PopupMenuItem(value: 'share', child: Text('Share')),
-            PopupMenuItem(value: 'sharePdf', child: Text('Share as PDF')),
-            PopupMenuItem(value: 'shareText', child: Text('Share as text')),
-            PopupMenuItem(value: 'copyAs', child: Text('Save a copy as…')),
-            PopupMenuItem(value: 'zoomIn', child: Text('Larger text')),
-            PopupMenuItem(value: 'zoomOut', child: Text('Smaller text')),
+          itemBuilder: (_) => [
+            if (info != null && !info.writesBack && info.warnings.isNotEmpty)
+              const PopupMenuItem(
+                value: 'details',
+                child: Text('Import details'),
+              ),
+            if (_hasSourcePackage)
+              const PopupMenuItem(
+                value: 'package',
+                child: Text('Browse original package'),
+              ),
+            ...const [
+              PopupMenuItem(value: 'find', child: Text('Find and replace')),
+              PopupMenuItem(value: 'outline', child: Text('Headings')),
+              PopupMenuItem(value: 'count', child: Text('Word count')),
+              PopupMenuItem(value: 'copy', child: Text('Copy all text')),
+              PopupMenuItem(value: 'pageView', child: Text('Page view')),
+              PopupMenuItem(value: 'share', child: Text('Share')),
+              PopupMenuItem(value: 'sharePdf', child: Text('Share as PDF')),
+              PopupMenuItem(value: 'shareText', child: Text('Share as text')),
+              PopupMenuItem(value: 'copyAs', child: Text('Save a copy as…')),
+              PopupMenuItem(value: 'zoomIn', child: Text('Larger text')),
+              PopupMenuItem(value: 'zoomOut', child: Text('Smaller text')),
+            ],
           ],
         ),
       ],
@@ -1424,7 +1470,7 @@ class _DocumentEditorScreenState extends State<DocumentEditorScreen> {
     final error = _error;
     if (error != null) {
       return Center(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1445,6 +1491,14 @@ class _DocumentEditorScreenState extends State<DocumentEditorScreen> {
                 textAlign: TextAlign.center,
                 style: TextStyle(color: _colors.textSecondary),
               ),
+              if (_hasSourcePackage) ...[
+                const SizedBox(height: 16),
+                OutlinedButton.icon(
+                  onPressed: _browsePackage,
+                  icon: const Icon(Icons.folder_open_rounded),
+                  label: const Text('Browse original package'),
+                ),
+              ],
             ],
           ),
         ),

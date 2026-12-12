@@ -231,7 +231,8 @@ class MainActivity : FlutterActivity() {
             }
         }
         when (extension) {
-            "epub", "sxw", "pages", "numbers", "key", "odg", "vsdx",
+            "epub", "hwpx", "sxw", "pages", "numbers", "key", "odg", "vsdx",
+            "otg", "sxd", "sti", "std", "vsdm", "vstx", "vstm",
             "sxi", "sxc", "xps", "oxps", "xlsb" -> require(isZip(header)) { "The selected document is not a valid package" }
             "zip" -> require(isZip(header)) { "The selected file is not a ZIP archive" }
             "gz", "tgz" -> require(isGzip(header)) { "The selected file is not a gzip archive" }
@@ -247,19 +248,33 @@ class MainActivity : FlutterActivity() {
     private fun sniffDocument(header: ByteArray): String? {
         if (isGzip(header)) return "gz"
         if (isTar(header)) return "tar"
-        if (String(header, 0, minOf(header.size, 1024), Charsets.ISO_8859_1).contains("%PDF-")) {
-            return "pdf"
-        }
+        if (header.size >= 16 && header[0] == 0xFF.toByte() &&
+            String(header, 1, 3, Charsets.US_ASCII) == "WPC" && header[8].toInt() == 1 &&
+            header[9].toInt() in setOf(10, 44)) return "wpd"
+        if (header.size >= 18 && header[0].toInt() in 0x31..0x32 &&
+            header[1] == 0xBE.toByte() && header[4].toInt() == 0 &&
+            header[5] == 0xAB.toByte()) return "wri"
         if (isZip(header)) {
             val text = String(header, 0, minOf(header.size, 8192), Charsets.ISO_8859_1)
             return when {
                 text.contains("mimetypeapplication/epub+zip") -> "epub"
+                text.contains("mimetypeapplication/hwp+zip") -> "hwpx"
+                text.contains("Index/Document.iwa") ||
+                    (text.contains("index.xml") && text.contains("QuickLook/")) -> "pages"
                 text.contains("mimetypeapplication/vnd.sun.xml.writer") -> "sxw"
                 text.contains("mimetypeapplication/vnd.sun.xml.calc") -> "sxc"
                 text.contains("xl/workbook.bin") -> "xlsb"
                 text.contains("application/vnd.oasis.opendocument.text") -> "odt"
                 text.contains("application/vnd.oasis.opendocument.spreadsheet") -> "ods"
                 text.contains("application/vnd.oasis.opendocument.presentation") -> "odp"
+                text.contains("application/vnd.oasis.opendocument.graphics-template") -> "otg"
+                text.contains("application/vnd.oasis.opendocument.graphics") -> "odg"
+                text.contains("mimetypeapplication/vnd.sun.xml.impress.template") -> "sti"
+                text.contains("mimetypeapplication/vnd.sun.xml.impress") -> "sxi"
+                text.contains("mimetypeapplication/vnd.sun.xml.draw.template") -> "std"
+                text.contains("mimetypeapplication/vnd.sun.xml.draw") -> "sxd"
+                text.contains("visio/document.xml") || text.contains("visio/pages/") -> "vsdx"
+                text.contains(".fdseq") || text.contains(".fdoc") -> "xps"
                 text.contains("word/document.xml") || text.contains("word/") -> "docx"
                 text.contains("xl/workbook.xml") || text.contains("xl/") -> "xlsx"
                 text.contains("ppt/presentation.xml") || text.contains("ppt/") -> "pptx"
@@ -267,16 +282,31 @@ class MainActivity : FlutterActivity() {
             }
         }
         if (isCfb(header)) {
+            var hasHeader = false
+            var hasInfo = false
+            var hasContents = false
             for (at in 512..(header.size - 128) step 128) {
                 val length = header[at + 64].toInt() and 255
                 if (header[at + 66].toInt() != 2 || header[at + 65].toInt() != 0 ||
                     length !in 4..64 || length % 2 != 0) continue
                 when (String(header, at, length, Charsets.UTF_16LE)) {
                     "WordDocument\u0000" -> return "doc"
+                    "MN0\u0000" -> return "wps"
+                    "FileHeader\u0000" -> hasHeader = true
+                    "DocInfo\u0000" -> hasInfo = true
+                    "CONTENTS\u0000" -> hasContents = true
                     "Book\u0000", "Workbook\u0000" -> return "xls"
                     "PowerPoint Document\u0000" -> return "ppt"
                 }
             }
+            if (hasInfo && hasHeader) return "hwp"
+            if (hasContents) {
+                val ascii = String(header, Charsets.ISO_8859_1)
+                if (ascii.contains("CHNKINK ") || ascii.contains("CHNKWKS ")) return "wps"
+            }
+        }
+        if (String(header, 0, minOf(header.size, 1024), Charsets.ISO_8859_1).contains("%PDF-")) {
+            return "pdf"
         }
         if (startsWithRtf(header)) return "rtf"
         sniffFlatOpenDocument(header)?.let { return it }
@@ -381,6 +411,7 @@ class MainActivity : FlutterActivity() {
             declared.startsWith("text") -> "fodt"
             declared.startsWith("spreadsheet") -> "fods"
             declared.startsWith("presentation") -> "fodp"
+            declared.startsWith("graphics") -> "fodg"
             else -> null
         }
     }
@@ -504,12 +535,14 @@ class MainActivity : FlutterActivity() {
             "xlsx", "xlsm", "xltx", "xltm", "ods", "ots", "fods", "csv", "tsv",
             "tab", "xls", "xlt", "et", "ett",
             "epub", "fb2", "abw", "sxw", "wri",
+            "wp", "wp5", "wp6", "wpd", "hwp", "hwpx",
             "docx", "docm", "dotx", "dotm", "odt", "ott", "fodt", "rtf",
             "doc", "dot", "wps", "wpt",
             "pptx", "pptm", "ppsx", "ppsm", "potx", "potm", "odp", "otp", "fodp",
             "ppt", "pps", "pot", "dps", "dpt",
             "jpg", "jpeg", "jpe", "jfif", "png", "webp", "gif", "bmp", "dib",
             "heic", "heif", "avif", "tif", "tiff", "ico",
+            "otg", "fodg", "sxd", "sti", "std", "vsdm", "vstx", "vstm",
             "pages", "numbers", "key", "odg", "vsdx", "sxi", "sxc", "xps", "oxps", "xlsb",
             "zip", "tar", "gz", "tgz",
         )
@@ -519,6 +552,7 @@ class MainActivity : FlutterActivity() {
             "fodt" to "text",
             "fods" to "spreadsheet",
             "fodp" to "presentation",
+            "fodg" to "graphics",
         )
 
         /** Formats that are normally ZIP packages (or OLE2 when encrypted). */
@@ -551,6 +585,14 @@ class MainActivity : FlutterActivity() {
             "application/x-abiword" to "abw",
             "application/vnd.sun.xml.writer" to "sxw",
             "application/x-mswrite" to "wri",
+            "application/vnd.wordperfect" to "wpd",
+            "application/wordperfect" to "wpd",
+            "application/x-wordperfect" to "wpd",
+            "application/x-hwp" to "hwp",
+            "application/haansofthwp" to "hwp",
+            "application/vnd.hancom.hwp" to "hwp",
+            "application/hwp+zip" to "hwpx",
+            "application/vnd.hancom.hwpx" to "hwpx",
             "application/x-dbf" to "dbf",
             "application/x-123" to "wk1",
             "application/vnd.lotus-1-2-3" to "wks",
@@ -609,6 +651,14 @@ class MainActivity : FlutterActivity() {
             "application/vnd.apple.numbers" to "numbers",
             "application/vnd.apple.keynote" to "key",
             "application/vnd.oasis.opendocument.graphics" to "odg",
+            "application/vnd.oasis.opendocument.graphics-template" to "otg",
+            "application/vnd.oasis.opendocument.graphics-flat-xml" to "fodg",
+            "application/vnd.sun.xml.draw" to "sxd",
+            "application/vnd.sun.xml.impress.template" to "sti",
+            "application/vnd.sun.xml.draw.template" to "std",
+            "application/vnd.ms-visio.drawing.macroenabled.12" to "vsdm",
+            "application/vnd.ms-visio.template" to "vstx",
+            "application/vnd.ms-visio.template.macroenabled.12" to "vstm",
             "application/vnd.ms-visio.drawing" to "vsdx",
             "application/vnd.sun.xml.impress" to "sxi",
             "application/vnd.sun.xml.calc" to "sxc",

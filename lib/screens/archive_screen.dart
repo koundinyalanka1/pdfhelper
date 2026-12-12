@@ -172,13 +172,16 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
   _File? _preview;
 
   bool get _isPackage =>
-      DocKind.packageExtensions.contains(DocKind.extensionOf(widget.path));
+      DocKind.hasPagePackage(widget.path) ||
+      DocKind.hasWordPackage(widget.path) ||
+      DocKind.hasSheetPackage(widget.path);
 
   // Only consider known preview paths. Pictures elsewhere in the file may
   // be private attachments or individual shapes, unrelated to the cover.
   static _File? _findPreview(List<ArchiveEntry> entries) {
     const paths = [
       'quicklook/preview.pdf', 'preview.pdf',
+      'preview/prvimage.png', 'preview/prvimage.jpg',
       'preview.jpg', 'preview.jpeg', 'preview.png', 'preview-web.jpg',
       'quicklook/thumbnail.jpg', 'quicklook/thumbnail.png',
       'thumbnails/thumbnail.png', 'docprops/thumbnail.jpeg',

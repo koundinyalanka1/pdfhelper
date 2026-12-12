@@ -1,0 +1,11 @@
+[package]
+name = "doc_iwork"
+version = "0.1.0"
+edition = "2021"
+license = "Proprietary"
+description = "Bounded readers for iWork XML, IWA records and table data"
+
+[dependencies]
+doc_xml = { path = "../doc_xml" }
+doc_opc = { path = "../doc_opc" }
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }

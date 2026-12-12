@@ -32,9 +32,22 @@ Each presentation has four slides and speaker notes.
 
 | Files | What to expect |
 | --- | --- |
-| Word 6/95, Windows Write (WRI), AbiWord (ABW), early OpenOffice Writer (SXW), unprotected EPUB and FictionBook (FB2) | Import body text and save a DOCX copy. Layout and pictures are omitted. Fast-saved Word 6/95 and some code pages are unsupported. EPUB requires readable XHTML in the book's reading order. |
+| Word for DOS 5.0, Word 6/95, Windows Write (WRI), AbiWord (ABW), early OpenOffice Writer (SXW), unprotected EPUB and FictionBook (FB2) | Import body text and save a DOCX copy. Layout and pictures are omitted. Fast-saved Word 6/95 and some code pages are unsupported. EPUB requires readable XHTML in the book's reading order. |
+| WordPerfect (WP, WP5, WP6, WPD) and Microsoft Works for Windows (WPS) | Import body text from WordPerfect 5, 6 and some Mac files, or Works documents with an MN0 or TEXT stream. Save a DOCX copy. Special characters and page layout may change. WPS Writer files still use the Word importer. |
+| Hangul (HWP 5 and HWPX) | Import the main paragraphs into a DOCX copy. Tables can be flattened or omitted. Older HWP and protected files are unsupported. PDF output needs system fonts for the document's language. |
+| Apple Pages (PAGES) | Import the body of supported XML and IWA packages into a DOCX copy. Text boxes, pictures, templates and page layout may be missing. Look for a saved preview in the original package. |
 | Early Excel worksheets (BIFF2–4), Excel 5/95 (XLS), binary Excel (XLSB), OpenOffice Calc (SXC), Lotus 1-2-3 (WKS and WK1), dBASE (DBF), SYLK (SLK and SYLK) and DIF | Import stored cell values and save an XLSX copy. Cached results can be stale. Dates may be serial numbers. Formula definitions, formatting, charts and database memo files are omitted. |
-| ZIP packages from Apple Pages, Numbers and Keynote, Draw (ODG), Visio (VSDX), OpenOffice Impress (SXI), XPS and OXPS | Browse package contents and open a saved PDF or picture if present. A thumbnail may show only the cover. There is no native page rendering or editing for these packages. Use **Open file** for Keynote because private keys can also end in `.key`. |
+| Draw (ODG, OTG, FODG) and early OpenOffice Impress and Draw (SXI, STI, SXD, STD) | Open drawings and slides in Slides and save a new ODP. Some styles, embedded objects and effects can change. |
+| Visio drawings and templates (VSDX, VSDM, VSTX, VSTM) | Import basic geometry, labels and single-shape masters as slides. The ODP copy may omit symbols, connectors, layers and custom styles. Visio macros are excluded. |
+| XPS and OpenXPS (XPS, OXPS) | Import Unicode text, simple paths and some embedded PNG and JPEG images in reading order. The ODP copy uses a single page size. Check custom fonts, clipping and pictures before relying on the result. |
+| Apple Numbers (NUMBERS) | Open stored values in Sheets and save an XLSX copy with one worksheet per table. Saved formula results may be stale. Dates and durations can appear as serial numbers. Charts, formatting, formulas and some cell types are omitted. |
+| Apple Keynote (KEY) | Use **Open file** to import visible slide text and simple table values into Slides. Save an editable ODP copy. Text positioning can change. Pictures, notes, master objects and animations are omitted. Private keys also end in `.key`, so the storage scan skips this extension. |
+
+In Documents, Sheets and Slides, **More → Import details** shows import
+warnings and offers to save a copy. For iWork, HWPX, packaged drawings and
+fixed pages, **Browse original package** lists the source files and any
+saved preview. It is also available if import fails. Some previews show
+only a cover or the first page.
 
 For imported documents, **Save** creates a separate file even before the
 first edit. Keep the original to preserve anything the importer cannot read.

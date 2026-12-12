@@ -381,9 +381,33 @@ const _formats = [
   ),
   _FormatGroup(
     DocKind.word,
-    'Word 6, 95 and 97–2003',
-    'doc dot wps wpt rtf',
-    'Save as DOCX. Word 6/95 imports simple body text only. Fast-saved files and some Works variants need another app.',
+    'Word for DOS, Word 6, 95 and 97–2003',
+    'doc dot rtf',
+    'Save as DOCX. Early Word files import body text only. Fast-saved Word 6/95 files need another app.',
+  ),
+  _FormatGroup(
+    DocKind.word,
+    'Microsoft Works and WPS Writer',
+    'wps wpt',
+    'Open Word-compatible WPS files or import text from supported Works for Windows files. Save a DOCX copy.',
+  ),
+  _FormatGroup(
+    DocKind.word,
+    'WordPerfect',
+    'wp wpd wp5 wp6',
+    'Import body text from WordPerfect 5, 6 and some Mac files. Special characters and formatting may change.',
+  ),
+  _FormatGroup(
+    DocKind.word,
+    'Hancom Hangul',
+    'hwp hwpx',
+    'Import HWP 5 and HWPX text into a DOCX copy. Protected files and older HWP versions need the original editor.',
+  ),
+  _FormatGroup(
+    DocKind.word,
+    'Apple Pages',
+    'pages',
+    'Import main text from supported XML and IWA packages. Save a DOCX copy or browse the original package for previews.',
   ),
   _FormatGroup(
     DocKind.word,
@@ -435,6 +459,24 @@ const _formats = [
     'Open as a presentation and save a new PPTX copy.',
   ),
   _FormatGroup(
+    DocKind.slides,
+    'Draw and OpenOffice Impress',
+    'odg otg fodg sxi sti sxd std',
+    'Edit pages and save an ODP copy. Older styles and effects may change.',
+  ),
+  _FormatGroup(
+    DocKind.slides,
+    'Visio drawings and templates',
+    'vsdx vsdm vstx vstm',
+    'Import basic shapes and labels. Symbols, connectors and macros may be omitted. Save an ODP copy.',
+  ),
+  _FormatGroup(
+    DocKind.slides,
+    'XPS and OpenXPS',
+    'xps oxps',
+    'Edit text and simple paths in an ODP copy. Custom fonts, effects and pictures may be missing.',
+  ),
+  _FormatGroup(
     DocKind.word,
     'Flat OpenDocument',
     'fodt fods fodp',
@@ -459,18 +501,18 @@ const _formats = [
     'View or share. Some image codecs depend on the device.',
   ),
   _FormatGroup(
-    DocKind.archive,
-    'Apple Pages, Numbers & Keynote',
-    'pages numbers key',
-    'Open a saved PDF or picture when present, or browse the package. '
-        'Use Open file for Keynote. No editing.',
+    DocKind.sheet,
+    'Apple Numbers',
+    'numbers',
+    'Save a new XLSX with one worksheet per table. Only stored values are '
+        'imported. Dates may appear as numbers. Charts and formulas are omitted.',
   ),
   _FormatGroup(
-    DocKind.archive,
-    'Visio, Draw, OpenOffice Impress & XPS',
-    'odg vsdx sxi xps oxps',
-    'Browse package files and view a saved thumbnail if included. '
-        'No page rendering or editing.',
+    DocKind.slides,
+    'Apple Keynote',
+    'key',
+    'Use Open file to import slide text and table values. Save an ODP copy. '
+        'Pictures, master objects, notes and animations are omitted.',
   ),
   _FormatGroup(
     DocKind.archive,

@@ -96,9 +96,12 @@ void main() {
 
   test('all new formats can be found, shared and routed', () async {
     for (final group in {
-      DocKind.archive: [...DocKind.packageExtensions.where((x) => x != 'key')],
-      DocKind.word: ['epub', 'fb2', 'wri', 'sxw', 'abw'],
-      DocKind.sheet: ['xlsb', 'sxc', 'wk1', 'wks', 'dbf', 'sylk', 'slk', 'dif'],
+      DocKind.slides: [...DocKind.importedPageExtensions.where((x) => x != 'key')],
+      DocKind.word: [
+        'epub', 'fb2', 'wri', 'sxw', 'abw', 'wp', 'wp5', 'wp6', 'wpd',
+        'pages', 'wps', 'wpt', 'hwp', 'hwpx',
+      ],
+      DocKind.sheet: ['numbers', 'xlsb', 'sxc', 'wk1', 'wks', 'dbf', 'sylk', 'slk', 'dif'],
     }.entries) {
       for (final ext in group.value) {
         final name = 'Report.${ext.toUpperCase()}';
@@ -116,11 +119,13 @@ void main() {
     expect(DocKind.isListed(file.path), isFalse);
     expect(await DocumentRouter.resolveKind(file.path), isNull);
     file.writeAsBytesSync([0x50, 0x4b, 3, 4]);
-    expect(await DocumentRouter.resolveKind(file.path), DocKind.archive);
+    expect(await DocumentRouter.resolveKind(file.path), DocKind.slides);
+    expect(formatNote(file.path), contains('ODP'));
   });
   test('office stream names in unnamed compound attachments', () {
     for (final entry in {
       'WordDocument': DocKind.word,
+      'MN0': DocKind.word,
       'Book': DocKind.sheet,
       'PowerPoint Document': DocKind.slides,
     }.entries) {

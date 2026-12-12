@@ -78,20 +78,21 @@ enum DocKind {
 
   /// Extensions of kinds DocHelper opens only in some formats.
   static const Set<String> _openableSheetExtensions = {
-    'xlsb', 'sxc', 'dbf', 'wk1', 'wks', 'slk', 'sylk', 'dif',
+    'numbers', 'xlsb', 'sxc', 'dbf', 'wk1', 'wks', 'slk', 'sylk', 'dif',
     'xlsx', 'xlsm', 'xltx', 'xltm', 'ods', 'ots', 'fods', 'csv', 'tsv', 'tab',
     'xls', 'xlt', 'et', 'ett',
   };
 
   static const Set<String> _openableWordExtensions = {
     'epub', 'fb2', 'abw', 'sxw', 'wri',
+    'wp', 'wp5', 'wp6', 'wpd', 'hwp', 'hwpx', 'pages',
     'docx', 'docm', 'dotx', 'dotm', 'odt', 'ott', 'fodt', 'rtf', 'doc', 'dot',
     'wps', 'wpt',
   };
 
   static const Set<String> _openableSlideExtensions = {
     'pptx', 'pptm', 'ppsx', 'ppsm', 'potx', 'potm', 'odp', 'otp', 'fodp', 'ppt',
-    'pps', 'pot', 'dps', 'dpt',
+    'pps', 'pot', 'dps', 'dpt', ...importedPageExtensions,
   };
 
   static const Set<String> _openableImageExtensions = {
@@ -99,16 +100,28 @@ enum DocKind {
     'heif', 'avif', 'tif', 'tiff', 'ico',
   };
 
-  /// ZIP-based documents with optional saved previews, opened read-only.
-  static const packageExtensions = {
-    'pages', 'numbers', 'key', 'odg', 'vsdx',
-    'sxi', 'xps', 'oxps',
+  /// Some Numbers packages contain a saved preview of the workbook.
+  static bool hasSheetPackage(String path) => extensionOf(path) == 'numbers';
+
+  /// Text imports with a second route to the original package and preview.
+  static bool hasWordPackage(String path) =>
+      const {'pages', 'hwpx'}.contains(extensionOf(path));
+
+  /// Import pages into Slides. Saving creates a separate ODP file.
+  static const importedPageExtensions = {
+    'odg', 'otg', 'fodg', 'sxi', 'sti', 'sxd', 'std',
+    'vsdx', 'vsdm', 'vstx', 'vstm', 'xps', 'oxps', 'key',
   };
+
+  static bool hasPagePackage(String path) {
+    final ext = extensionOf(path);
+    return ext != 'fodg' && importedPageExtensions.contains(ext);
+  }
 
   /// 7-Zip and RAR are archives DocHelper cannot unpack: those offer
   /// another app.
   static const Set<String> _openableArchiveExtensions = {
-    ...packageExtensions, 'zip', 'tar', 'gz', 'tgz',
+    'zip', 'tar', 'gz', 'tgz',
   };
 
   /// Whether DocHelper can open this particular file.
@@ -138,12 +151,17 @@ enum DocKind {
 
   static const Map<String, DocKind> _byExtension = {
     'pdf': DocKind.pdf,
+    'numbers': DocKind.sheet,
+    'key': DocKind.slides,
     // Word processing: Microsoft, LibreOffice/OpenDocument, RTF, WPS Writer.
     'epub': DocKind.word,
     'fb2': DocKind.word,
     'abw': DocKind.word,
     'sxw': DocKind.word,
     'wri': DocKind.word,
+    'wp': DocKind.word, 'wp5': DocKind.word,
+    'wp6': DocKind.word, 'wpd': DocKind.word,
+    'hwp': DocKind.word, 'hwpx': DocKind.word, 'pages': DocKind.word,
     'docx': DocKind.word, 'docm': DocKind.word, 'dotx': DocKind.word,
     'dotm': DocKind.word, 'doc': DocKind.word, 'dot': DocKind.word,
     'odt': DocKind.word, 'ott': DocKind.word, 'fodt': DocKind.word,
@@ -167,6 +185,12 @@ enum DocKind {
     'ppsm': DocKind.slides, 'potx': DocKind.slides, 'potm': DocKind.slides,
     'ppt': DocKind.slides, 'pps': DocKind.slides, 'pot': DocKind.slides,
     'odp': DocKind.slides, 'otp': DocKind.slides, 'fodp': DocKind.slides,
+    'odg': DocKind.slides, 'otg': DocKind.slides, 'fodg': DocKind.slides,
+    'sxi': DocKind.slides, 'sti': DocKind.slides,
+    'sxd': DocKind.slides, 'std': DocKind.slides,
+    'vsdx': DocKind.slides, 'vsdm': DocKind.slides,
+    'vstx': DocKind.slides, 'vstm': DocKind.slides,
+    'xps': DocKind.slides, 'oxps': DocKind.slides,
     'dps': DocKind.slides, 'dpt': DocKind.slides,
     // Plain text, markup, data and source code.
     'txt': DocKind.text, 'text': DocKind.text, 'log': DocKind.text,
@@ -190,14 +214,6 @@ enum DocKind {
     'heic': DocKind.image, 'heif': DocKind.image, 'avif': DocKind.image,
     'tif': DocKind.image, 'tiff': DocKind.image, 'ico': DocKind.image,
     // Archives. A name ending `.tar.gz` has the extension `gz`.
-    'pages': DocKind.archive,
-    'numbers': DocKind.archive,
-    'key': DocKind.archive,
-    'odg': DocKind.archive,
-    'vsdx': DocKind.archive,
-    'sxi': DocKind.archive,
-    'xps': DocKind.archive,
-    'oxps': DocKind.archive,
     'zip': DocKind.archive, '7z': DocKind.archive, 'rar': DocKind.archive,
     'tar': DocKind.archive, 'gz': DocKind.archive, 'tgz': DocKind.archive,
   };
@@ -207,11 +223,10 @@ enum DocKind {
   /// and they would bury the documents.
   static const Set<String> _listedTextExtensions = {'txt', 'md', 'markdown'};
 
-  /// Include packaged documents except .key, also used for private keys.
   /// TAR and gzip files are mostly backups and app data, and photos are left
   /// out because a phone holds thousands.
   static const Set<String> _listedArchiveExtensions = {
-    'zip', ...packageExtensions,
+    'zip',
   };
 
   /// The lower-case extension of [path] without the dot, or `''`.
@@ -229,13 +244,14 @@ enum DocKind {
   /// Whether the Files tab should list a file with this name.
   static bool isListed(String name) {
     final extension = extensionOf(name);
+    // Private keys also use .key. Only inspect files the user opens explicitly.
+    if (extension == 'key') return false;
     final kind = _byExtension[extension];
     if (kind == null) return false;
     return switch (kind) {
       DocKind.pdf || DocKind.word || DocKind.sheet || DocKind.slides => true,
       DocKind.text => _listedTextExtensions.contains(extension),
-      DocKind.archive =>
-        extension != 'key' && _listedArchiveExtensions.contains(extension),
+      DocKind.archive => _listedArchiveExtensions.contains(extension),
       _ => false,
     };
   }
@@ -269,7 +285,15 @@ enum DocKind {
     if (startsWith(const [0x1F, 0x8B]) || _at(head, 257, 'ustar'.codeUnits)) {
       return DocKind.archive;
     }
-    if (_containsPdfHeader(head)) return DocKind.pdf;
+    if (startsWith(const [0xFF, 0x57, 0x50, 0x43]) &&
+        head.length >= 16 && head[8] == 1 && (head[9] == 10 || head[9] == 44)) {
+      return DocKind.word;
+    }
+    if (head.length >= 18 &&
+        (head[0] == 0x31 || head[0] == 0x32) && head[1] == 0xBE &&
+        head[4] == 0 && head[5] == 0xAB) {
+      return DocKind.word;
+    }
     if (startsWith(const [0x50, 0x4B, 0x03, 0x04]) ||
         startsWith(const [0x50, 0x4B, 0x05, 0x06])) {
       // OOXML, ODF and plain ZIP all start this way.
@@ -291,6 +315,8 @@ enum DocKind {
         _ => null,
       };
     }
+    // An embedded preview can itself begin with a PDF header.
+    if (_containsPdfHeader(head)) return DocKind.pdf;
     if (_startsWithRtf(head)) return DocKind.word;
     if (startsWith(const [0xFF, 0xD8, 0xFF]) ||
         startsWith(const [0x89, 0x50, 0x4E, 0x47]) ||
@@ -307,6 +333,9 @@ enum DocKind {
   }
 
   static String? compoundExtension(List<int> head) {
+    var hasHeader = false;
+    var hasInfo = false;
+    var hasContents = false;
     for (var i = 512; i + 128 <= head.length; i += 128) {
       final length = head[i + 64] | head[i + 65] << 8;
       if (head[i + 66] != 2 || length < 4 || length > 64 || length.isOdd) continue;
@@ -315,10 +344,19 @@ enum DocKind {
       ]);
       switch (name) {
         case 'WordDocument\x00': return 'doc';
+        case 'MN0\x00': return 'wps';
+        case 'FileHeader\x00': hasHeader = true;
+        case 'DocInfo\x00': hasInfo = true;
+        case 'CONTENTS\x00': hasContents = true;
         case 'Workbook\x00':
         case 'Book\x00': return 'xls';
         case 'PowerPoint Document\x00': return 'ppt';
       }
+    }
+    if (hasInfo && hasHeader) return 'hwp';
+    if (hasContents) {
+      final ascii = String.fromCharCodes(head);
+      if (ascii.contains('CHNKINK ') || ascii.contains('CHNKWKS ')) return 'wps';
     }
     return null;
   }
@@ -377,14 +415,26 @@ enum DocKind {
     final limit = head.length < 8192 ? head.length : 8192;
     if (limit < 30) return null;
     final ascii = String.fromCharCodes(head, 0, limit);
-    if (ascii.contains('mimetypeapplication/epub+zip')) return DocKind.word;
+    if (ascii.contains('mimetypeapplication/epub+zip') ||
+        ascii.contains('mimetypeapplication/hwp+zip') ||
+        ascii.contains('Index/Document.iwa') ||
+        (ascii.contains('index.xml') && ascii.contains('QuickLook/'))) {
+      return DocKind.word;
+    }
     if (ascii.contains('application/vnd.oasis.opendocument.text')) {
       return DocKind.word;
     }
     if (ascii.contains('application/vnd.oasis.opendocument.spreadsheet')) {
       return DocKind.sheet;
     }
-    if (ascii.contains('application/vnd.oasis.opendocument.presentation')) {
+    if (ascii.contains('application/vnd.oasis.opendocument.presentation') ||
+        ascii.contains('application/vnd.oasis.opendocument.graphics') ||
+        ascii.contains('mimetypeapplication/vnd.sun.xml.impress') ||
+        ascii.contains('mimetypeapplication/vnd.sun.xml.draw') ||
+        ascii.contains('visio/document.xml') ||
+        ascii.contains('visio/pages/') ||
+        ascii.contains('.fdseq') ||
+        ascii.contains('.fdoc')) {
       return DocKind.slides;
     }
     if (ascii.contains('word/document.xml') || ascii.contains('word/')) {
@@ -462,7 +512,7 @@ enum DocKind {
   /// How far into a head a flat OpenDocument file's root is looked for.
   static const int _flatHead = 64 * 1024;
 
-  /// The kind a flat OpenDocument file (`.fodt`, `.fods`, `.fodp`: one XML
+  /// The kind a flat OpenDocument file (`.fodt`, `.fods`, `.fodp`, `.fodg`: one XML
   /// file) names in its root, `<office:document ...
   /// office:mimetype="application/vnd.oasis.opendocument.text">`. Other XML
   /// (SVG, XHTML, a package's own parts) is null, as is a root whose
@@ -534,7 +584,7 @@ enum DocKind {
   }
 
   static final RegExp _flatMimetype = RegExp(
-    r'''\soffice:mimetype\s*=\s*["']\s*application/vnd\.oasis\.opendocument\.(text|spreadsheet|presentation)''',
+    r'''\soffice:mimetype\s*=\s*["']\s*application/vnd\.oasis\.opendocument\.(text|spreadsheet|presentation|graphics)''',
   );
 
   static bool _containsPdfHeader(List<int> head) {
@@ -561,6 +611,14 @@ enum DocKind {
       'numbers': 'application/vnd.apple.numbers',
       'key': 'application/vnd.apple.keynote',
       'odg': 'application/vnd.oasis.opendocument.graphics',
+      'otg': 'application/vnd.oasis.opendocument.graphics-template',
+      'fodg': 'application/vnd.oasis.opendocument.graphics-flat-xml',
+      'sxd': 'application/vnd.sun.xml.draw',
+      'sti': 'application/vnd.sun.xml.impress.template',
+      'std': 'application/vnd.sun.xml.draw.template',
+      'vsdm': 'application/vnd.ms-visio.drawing.macroenabled.12',
+      'vstx': 'application/vnd.ms-visio.template',
+      'vstm': 'application/vnd.ms-visio.template.macroenabled.12',
       'vsdx': 'application/vnd.ms-visio.drawing',
       'sxi': 'application/vnd.sun.xml.impress',
       'sxc': 'application/vnd.sun.xml.calc',
@@ -573,6 +631,12 @@ enum DocKind {
       'abw': 'application/x-abiword',
       'sxw': 'application/vnd.sun.xml.writer',
       'wri': 'application/x-mswrite',
+      'wp': 'application/vnd.wordperfect',
+      'wp5': 'application/vnd.wordperfect',
+      'wp6': 'application/vnd.wordperfect',
+      'wpd': 'application/vnd.wordperfect',
+      'hwp': 'application/x-hwp',
+      'hwpx': 'application/hwp+zip',
       'docx':
           'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
       'docm': 'application/vnd.ms-word.document.macroEnabled.12',

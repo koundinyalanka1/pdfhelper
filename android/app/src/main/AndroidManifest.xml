@@ -217,6 +217,14 @@
                 <data android:mimeType="application/x-abiword"/>
                 <data android:mimeType="application/vnd.sun.xml.writer"/>
                 <data android:mimeType="application/x-mswrite"/>
+                <data android:mimeType="application/vnd.wordperfect"/>
+                <data android:mimeType="application/wordperfect"/>
+                <data android:mimeType="application/x-wordperfect"/>
+                <data android:mimeType="application/x-hwp"/>
+                <data android:mimeType="application/haansofthwp"/>
+                <data android:mimeType="application/vnd.hancom.hwp"/>
+                <data android:mimeType="application/hwp+zip"/>
+                <data android:mimeType="application/vnd.hancom.hwpx"/>
                 <data android:mimeType="text/rtf"/>
                 <data android:mimeType="application/msword"/>
                 <data android:mimeType="application/vnd.ms-works"/>
@@ -236,6 +244,12 @@
                 <data android:pathPattern=".*\\.abw"/>
                 <data android:pathPattern=".*\\.sxw"/>
                 <data android:pathPattern=".*\\.wri"/>
+                <data android:pathPattern=".*\\.wp"/>
+                <data android:pathPattern=".*\\.wp5"/>
+                <data android:pathPattern=".*\\.wp6"/>
+                <data android:pathPattern=".*\\.wpd"/>
+                <data android:pathPattern=".*\\.hwp"/>
+                <data android:pathPattern=".*\\.hwpx"/>
                 <data android:pathPattern=".*\\.docm"/>
                 <data android:pathPattern=".*\\.dotx"/>
                 <data android:pathPattern=".*\\.dotm"/>
@@ -288,7 +302,7 @@
                 <data android:pathPattern=".*\\.dps"/>
                 <data android:pathPattern=".*\\.dpt"/>
             </intent-filter>
-            <!-- Archives: ZIP, TAR and gzip (.tar.gz too). -->
+            <!-- Packaged documents, drawings, fixed pages and archives. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW"/>
                 <category android:name="android.intent.category.DEFAULT"/>
@@ -297,6 +311,14 @@
                 <data android:mimeType="application/vnd.apple.numbers"/>
                 <data android:mimeType="application/vnd.apple.keynote"/>
                 <data android:mimeType="application/vnd.oasis.opendocument.graphics"/>
+                <data android:mimeType="application/vnd.oasis.opendocument.graphics-template"/>
+                <data android:mimeType="application/vnd.oasis.opendocument.graphics-flat-xml"/>
+                <data android:mimeType="application/vnd.sun.xml.draw"/>
+                <data android:mimeType="application/vnd.sun.xml.impress.template"/>
+                <data android:mimeType="application/vnd.sun.xml.draw.template"/>
+                <data android:mimeType="application/vnd.ms-visio.drawing.macroenabled.12"/>
+                <data android:mimeType="application/vnd.ms-visio.template"/>
+                <data android:mimeType="application/vnd.ms-visio.template.macroenabled.12"/>
                 <data android:mimeType="application/vnd.ms-visio.drawing"/>
                 <data android:mimeType="application/vnd.sun.xml.impress"/>
                 <data android:mimeType="application/vnd.sun.xml.calc"/>
@@ -320,6 +342,14 @@
                 <data android:pathPattern=".*\\.pages"/>
                 <data android:pathPattern=".*\\.numbers"/>
                 <data android:pathPattern=".*\\.odg"/>
+                <data android:pathPattern=".*\\.otg"/>
+                <data android:pathPattern=".*\\.fodg"/>
+                <data android:pathPattern=".*\\.sxd"/>
+                <data android:pathPattern=".*\\.sti"/>
+                <data android:pathPattern=".*\\.std"/>
+                <data android:pathPattern=".*\\.vsdm"/>
+                <data android:pathPattern=".*\\.vstx"/>
+                <data android:pathPattern=".*\\.vstm"/>
                 <data android:pathPattern=".*\\.vsdx"/>
                 <data android:pathPattern=".*\\.sxi"/>
                 <data android:pathPattern=".*\\.sxc"/>

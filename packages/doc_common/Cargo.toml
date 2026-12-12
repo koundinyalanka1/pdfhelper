@@ -20,6 +20,7 @@ members = [
   "crates/doc_art",
   "crates/doc_metafile",
   "crates/doc_odf",
+  "crates/doc_iwork",
   "crates/doc_testkit",
 ]
 

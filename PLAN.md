@@ -1498,6 +1498,30 @@ match:
   The [format table](README.md#start-a-document-or-open-an-older-file)
   records the limits of each path.
 
+- **2026-12-12.** Started drawing and fixed-page compatibility in Slides.
+  Draw, early OpenOffice slides and drawings, Visio XML packages and XPS
+  now open as editable ODP copies. The format guide, Android Open with
+  filters and Files routing recognise 13 extensions. A package browser
+  remains available for embedded previews and unsupported objects.
+  The new page import tests check geometry, labels, ODP edits, source
+  preservation, external references and scanned XPS pictures.
+
+- **2026-12-12.** Added body-text import for WordPerfect, Works for Windows,
+  Word for DOS 5.0, Hangul and Apple Pages. Documents and Slides share
+  an import dialog. Pages and HWPX retain a route to saved previews after
+  a failed import. The [sample list](test/compatibility/fixtures.csv) covers
+  33 word-processing files and 14 drawings, slides and fixed pages.
+  See [the hand-off](docs/HANDOFF.md) for reproduction steps and limits.
+
+- **2026-12-12.** Added Apple Numbers and Keynote imports. The shared
+  `doc_iwork` crate reads XML and IWA packages, including the Pages text
+  stream. Numbers tables become separate worksheets with stored values.
+  Keynote creates slide text boxes in presentation order. The Files scan
+  still excludes private key names. The corpus now includes 28 additional
+  iWork documents. Check `test/compatibility/iwork_import_test.dart` for
+  supported examples and expected refusals. The Bash Android build now
+  checks a fresh set of ABI outputs before replacing installed libraries.
+
 ## Next steps (for the next session)
 
 Run the Android editor and PDF integration suites on a 16 KB emulator, exercise

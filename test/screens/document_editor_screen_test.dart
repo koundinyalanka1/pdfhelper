@@ -15,6 +15,7 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/fake_path_provider.dart';
+import '../support/store_zip.dart';
 
 /// The document screen, driven through the real word-processing engine:
 ///   eval "$(bash scripts/build_libs.sh env)"
@@ -311,6 +312,32 @@ void main() {
     expect(paras, ['Hello from RTF!']);
     // The original is left as it was.
     expect(File(path).readAsStringSync(), contains('Hello from'));
+  }, skip: !available);
+
+  testWidgets('Pages converts without edits and preserves the original', (
+    tester,
+  ) async {
+    final file = File('${root.path}/Letter.pages');
+    final before = storeZip({
+      'index.xml': '<document><text-storage kind="body"><text-body>'
+          '<p>Winter plan</p></text-body></text-storage></document>',
+    });
+    file.writeAsBytesSync(before);
+    await tester.pumpWidget(app(DocumentEditorScreen(path: file.path)));
+    await until(tester, find.text('PAGES'));
+    await tester.tap(find.byTooltip('More'));
+    await flush(tester);
+    expect(find.text('Browse original package'), findsOneWidget);
+    await tester.tap(find.text('Import details'));
+    await flush(tester);
+    expect(find.text('PAGES import'), findsOneWidget);
+    await tester.tap(find.text('Save DOCX copy'));
+    await until(tester, find.text('DOCX'));
+    final path = '${root.path}/documents/Edited/Letter.docx';
+    final copy = await tester.runAsync(() => WordCore.open(path));
+    expect(copy!.plainText().trim(), 'Winter plan');
+    copy.close();
+    expect(file.readAsBytesSync(), before);
   }, skip: !available);
 
   testWidgets('a Word 97-2003 document is read and saved as a new .docx', (

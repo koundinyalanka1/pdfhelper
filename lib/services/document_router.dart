@@ -115,7 +115,7 @@ class DocumentRouter {
       return head != null && head.length >= 4 &&
               head[0] == 0x50 && head[1] == 0x4b &&
               head[2] == 3 && head[3] == 4
-          ? DocKind.archive
+          ? DocKind.slides
           : null;
     }
     final canByExt = DocKind.canOpenPath(path);

@@ -317,15 +317,29 @@ set_profile() {
   if [[ "$1" == "pdf" ]]; then KIND_FLAG="--release"; KIND_DIR="release"; fi
 }
 
-build_android() {
-  local kind="$1" dir
+build_android() (
+  local kind="$1" dir out stage abi lib
   dir="$(package_dir "$kind")"
   set_profile "$kind"
   echo "==> $kind: Android (arm64-v8a, armeabi-v7a, x86_64)"
+  # cargo-ndk skips identical files already in jniLibs. Gradle checks the
+  # outputs against all shared Rust sources, including crates this engine
+  # doesn't link. Stage a fresh output set after Cargo checks dependencies.
+  stage="$(mktemp -d)" || return 1
+  trap 'rm -rf "$stage"' EXIT
+  out="$dir/android/src/main/jniLibs"
+  lib="lib${kind}_ffi.so"
   (cd "$dir/rust" && cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 \
-     -o "$dir/android/src/main/jniLibs" build --locked -p "${kind}_ffi" $KIND_FLAG)
-  find "$dir/android/src/main/jniLibs" -name "lib${kind}_ffi.so" -exec ls -lh {} \;
-}
+     -o "$stage" build --locked -p "${kind}_ffi" $KIND_FLAG) || return 1
+  for abi in arm64-v8a armeabi-v7a x86_64; do
+    [[ -s "$stage/$abi/$lib" ]] || { echo "error: missing $abi/$lib" >&2; return 1; }
+  done
+  for abi in arm64-v8a armeabi-v7a x86_64; do
+    mkdir -p "$out/$abi" || return 1
+    cp "$stage/$abi/$lib" "$out/$abi/$lib" || return 1
+    ls -lh "$out/$abi/$lib"
+  done
+)
 
 # mode: host (this Mac's arch only) or universal (arm64 + x86_64).
 build_macos_dylib() {

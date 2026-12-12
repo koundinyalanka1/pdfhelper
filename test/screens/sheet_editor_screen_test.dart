@@ -14,6 +14,7 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/fake_path_provider.dart';
+import '../support/store_zip.dart';
 
 /// The spreadsheet screen, driven through the real spreadsheet engine:
 ///   eval "$(bash scripts/build_libs.sh env)"
@@ -96,6 +97,35 @@ void main() {
     book.close();
     return path;
   }
+
+  testWidgets('Numbers can save an XLSX without editing the original', (
+    tester,
+  ) async {
+    final file = File('${root.path}/Budget.numbers');
+    final before = storeZip({
+      'index.xml': '<document><workspace-array><workspace workspace-name="Trip">'
+          '<page-info><tabular-model name="Flights"><grid numrows="2" numcols="2">'
+          '<datasource><t ct="0"><ct s="Cost"/></t><n ct="257" v="123"/></datasource>'
+          '</grid></tabular-model></page-info></workspace></workspace-array></document>',
+    });
+    file.writeAsBytesSync(before);
+    await tester.pumpWidget(app(SheetEditorScreen(path: file.path)));
+    await until(tester, find.text('NUMBERS'));
+    await tester.tap(find.byTooltip('More'));
+    await flush(tester);
+    expect(find.text('Browse original package'), findsOneWidget);
+    await tester.tap(find.text('Import details'));
+    await flush(tester);
+    expect(find.text('Numbers import'), findsOneWidget);
+    await tester.tap(find.text('Save XLSX copy'));
+    await until(tester, find.text('XLSX'));
+    final path = '${root.path}/documents/Edited/Budget.xlsx';
+    final copy = await tester.runAsync(() => SheetCore.open(path));
+    expect(copy!.info().sheets.single.name, 'Trip - Flights');
+    expect(copy.cell(0, 1, 1).text, '123');
+    copy.close();
+    expect(file.readAsBytesSync(), before);
+  }, skip: !available);
 
   testWidgets('says why when the file cannot be opened', (tester) async {
     await tester.pumpWidget(
