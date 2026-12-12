@@ -431,8 +431,8 @@ const _formats = [
     DocKind.sheet,
     'Excel Binary Workbook and OpenOffice Calc',
     'xlsb sxc',
-    'Save stored values as XLSX. XLSB also keeps number formats and row and column sizes. '
-        'Formulas, macros and charts are omitted.',
+    'Save an XLSX copy. XLSB keeps supported local formulas, number formats and row and column sizes. '
+        'Other formulas and SXC cells use stored values. Macros and charts are omitted.',
   ),
   _FormatGroup(
     DocKind.sheet,

@@ -136,6 +136,30 @@ class SlidePainter extends CustomPainter {
       old.hiddenId != hiddenId;
 }
 
+/// Interpolate in screen space so diagonal and curved segments travel at
+/// the same speed as horizontal segments on widescreen slides.
+Offset motionOffset(SlideEffect effect, Size size, double progress) {
+  final path = effect.motion;
+  Offset point(int i) => Offset(path[i].$1 * size.width, path[i].$2 * size.height);
+  if (path.isEmpty) return Offset.zero;
+  if (progress >= 1) return point(path.length - 1);
+  if (progress <= 0) return point(0);
+  double length = 0;
+  for (var i = 1; i < path.length; i++) {
+    length += (point(i) - point(i - 1)).distance;
+  }
+  var remaining = length * progress;
+  for (var i = 1; i < path.length; i++) {
+    final a = point(i - 1), b = point(i);
+    final segment = (b - a).distance;
+    if (remaining <= segment && segment > 0) {
+      return Offset.lerp(a, b, remaining / segment)!;
+    }
+    remaining -= segment;
+  }
+  return point(path.length - 1);
+}
+
 /// Paint [scene] with [s] pixels per point.
 void paintSlideScene(
   Canvas canvas,
@@ -161,29 +185,51 @@ void paintSlideScene(
       paintSlideItem(canvas, item, s, images, prompts: prompts);
       continue;
     }
-    // Apply the last started action. Before a first entrance the shape
-    // stays hidden, and before a first exit it is visible.
+    // Movement and visibility run independently, including when a fade
+    // shares a click with a motion path. Replaying from the step also
+    // restores the previous position when the presenter goes backwards.
     SlideEffect? current;
-    var visible = true;
+    bool? initiallyVisible;
+    var movement = Offset.zero;
+    double progress(SlideEffect e) => e.step < step || e.duration == 0
+        ? 1.0
+        : ((elapsedMs - e.delay) / e.duration).clamp(0.0, 1.0);
     for (final effect in scene.effects) {
       if (effect.target != item.id) continue;
-      if (current == null) visible = effect.exit;
-      if (effect.step > step || (effect.step == step && effect.delay > elapsedMs)) break;
-      current = effect;
+      if (effect.kind != 'motion') initiallyVisible ??= effect.exit;
+      if (effect.step > step || (effect.step == step && effect.delay > elapsedMs)) continue;
+      if (effect.kind == 'motion') {
+        movement += motionOffset(effect, bounds.size, progress(effect));
+      } else {
+        current = effect;
+      }
     }
-    if (current == null && !visible) continue;
-    final progress = current == null || current.step < step || current.duration == 0
-        ? 1.0
-        : ((elapsedMs - current.delay) / current.duration).clamp(0.0, 1.0);
-    final amount = current?.exit == true ? 1.0 - progress : progress;
+    if (current == null && initiallyVisible == false) continue;
+    final t = current == null ? 1.0 : progress(current);
+    final amount = current?.exit == true ? 1.0 - t : t;
     if (amount <= 0) continue;
     canvas.save();
+    canvas.translate(movement.dx, movement.dy);
     if (amount < 1) {
       switch (current?.kind) {
         case 'fly':
-          canvas.translate(0, (bounds.height - item.y * s) * (1 - amount));
+          final offset = switch (current?.direction) {
+            'left' => Offset(-(item.x + item.w) * s, 0),
+            'right' => Offset(bounds.width - item.x * s, 0),
+            'up' => Offset(0, -(item.y + item.h) * s),
+            _ => Offset(0, bounds.height - item.y * s),
+          };
+          canvas.translate(offset.dx * (1 - amount), offset.dy * (1 - amount));
         case 'wipe':
-          canvas.clipRect(Rect.fromLTWH(item.x * s, item.y * s, item.w * s * amount, item.h * s));
+          final direction = current?.direction;
+          final vertical = direction == 'up' || direction == 'down';
+          final reverse = (direction == 'left' || direction == 'up') != (current?.exit == true);
+          canvas.clipRect(Rect.fromLTWH(
+            (item.x + (!vertical && reverse ? item.w * (1 - amount) : 0)) * s,
+            (item.y + (vertical && reverse ? item.h * (1 - amount) : 0)) * s,
+            item.w * s * (vertical ? 1 : amount),
+            item.h * s * (vertical ? amount : 1),
+          ));
         case 'fade':
           canvas.saveLayer(bounds, Paint()..color = Colors.white.withValues(alpha: amount));
       }

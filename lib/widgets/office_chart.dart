@@ -117,6 +117,8 @@ class OfficeChart extends CustomPainter {
             ? '+${legend - i} more'
             : _round
             ? category(i)
+            : series[i].secondary
+            ? '${name(i)} (R)'
             : name(i),
         x + 14,
         y,
@@ -176,31 +178,34 @@ class OfficeChart extends CustomPainter {
     final stacked = grouping == 'stacked' || grouping == 'percentStacked';
     final percent = grouping == 'percentStacked';
     final n = count;
+    final dual = series.any((s) => s.secondary);
     final plot = Rect.fromLTRB(
       box.left + (horizontal ? 72 : 56),
       box.top,
-      box.right - 8,
+      box.right - (dual ? 56 : 8),
       box.bottom - 21,
     );
     // Normalize before summing so very large values cannot overflow the canvas.
-    var unit = 0.0;
+    final units = [0.0, 0.0], lows = [0.0, 0.0], highs = [0.0, 0.0];
     for (final s in series) {
       for (final y in s.values) {
-        unit = math.max(unit, (y ?? 0).abs());
+        units[s.axis] = math.max(units[s.axis], (y ?? 0).abs());
       }
     }
-    if (unit == 0) unit = 1;
+    for (int a = 0; a < 2; a++) {
+      if (units[a] == 0) units[a] = 1;
+    }
     final total = List.filled(n, 0.0),
         positive = List.filled(n, 0.0),
         negative = List.filled(n, 0.0);
     if (percent) {
       for (final s in series) {
         for (int j = 0; j < s.values.length; j++) {
-          total[j] += (s.values[j] ?? 0).abs() / unit;
+          total[j] += (s.values[j] ?? 0).abs() / units[s.axis];
         }
       }
     }
-    double low = 0, high = 0, xmin = 0, xmax = 0, xunit = 1;
+    double xmin = 0, xmax = 0, xunit = 1;
     if (scatter) {
       for (final s in series) {
         for (final x in s.x) {
@@ -218,34 +223,52 @@ class OfficeChart extends CustomPainter {
           run.add(null);
           continue;
         }
-        final y = v / unit / (percent && total[j] > 0 ? total[j] : 1);
+        final y = v / units[s.axis] / (percent && total[j] > 0 ? total[j] : 1);
         final sums = y < 0 ? negative : positive;
         final base = stacked ? sums[j] : 0.0;
         sums[j] = base + y;
-        low = math.min(low, sums[j]);
-        high = math.max(high, sums[j]);
+        lows[s.axis] = math.min(lows[s.axis], sums[j]);
+        highs[s.axis] = math.max(highs[s.axis], sums[j]);
         xmin = math.min(xmin, x / xunit);
         xmax = math.max(xmax, x / xunit);
         run.add((x: x / xunit, base: base, y: base + y));
       }
       points.add(run);
     }
-    if (low == high) high = low + 1;
+    for (int a = 0; a < 2; a++) {
+      if (lows[a] == highs[a]) highs[a] = 1;
+    }
     if (xmin == xmax) xmax = xmin + 1;
-    double axis(double v) => horizontal
-        ? plot.left + plot.width * (v - low) / (high - low)
-        : plot.bottom - plot.height * (v - low) / (high - low);
+    double axis(double v, [int a = 0]) {
+      final t = (v - lows[a]) / (highs[a] - lows[a]);
+      return horizontal
+          ? plot.left + plot.width * t
+          : plot.bottom - plot.height * t;
+    }
+
     final grid = Paint()..color = const Color(0xffdfe5ee);
     for (int i = 0; i <= 4; i++) {
-      final v = low + (high - low) * i / 4;
+      final v = lows[0] + (highs[0] - lows[0]) * i / 4;
       final y = axis(v);
-      final label = percent ? '${_number(v * 100)}%' : _number(v * unit);
+      final label = percent ? '${_number(v * 100)}%' : _number(v * units[0]);
       if (horizontal) {
         c.drawLine(Offset(y, plot.top), Offset(y, plot.bottom), grid);
         _text(c, label, y - 30, plot.bottom + 12, 60, 10);
       } else {
         c.drawLine(Offset(plot.left, y), Offset(plot.right, y), grid);
         _text(c, label, box.left, y, 50, 10, align: TextAlign.right);
+        if (dual) {
+          final right = lows[1] + (highs[1] - lows[1]) * i / 4;
+          _text(
+            c,
+            _number(right * units[1]),
+            plot.right + 5,
+            y,
+            50,
+            10,
+            align: TextAlign.left,
+          );
+        }
       }
     }
     final slot = (horizontal ? plot.height : plot.width) / n;
@@ -305,11 +328,29 @@ class OfficeChart extends CustomPainter {
         basePen,
       );
     }
-    for (int i = 0; i < points.length; i++) {
+    String type(int i) => series[i].kind ?? kind;
+    final columns = [
+      for (int i = 0; i < series.length; i++)
+        if (type(i) == 'column' || type(i) == 'bar') i,
+    ];
+    final order = [for (int i = 0; i < series.length; i++) i];
+    if (kind == 'combo') {
+      int rank(int i) => switch (type(i)) {
+        'area' => 0,
+        'column' => 1,
+        _ => 2,
+      };
+      order.sort(
+        (a, b) =>
+            rank(a) == rank(b) ? a.compareTo(b) : rank(a).compareTo(rank(b)),
+      );
+    }
+    for (final i in order) {
       final pen = Paint()
         ..color = _color(i)
         ..strokeWidth = 2;
-      final width = slot * .74 / (stacked ? 1 : points.length);
+      final width = slot * .74 / (stacked ? 1 : math.max(1, columns.length));
+      final position = columns.indexOf(i);
       Offset? previous, previousBase;
       for (int j = 0; j < points[i].length; j++) {
         final p = points[i][j];
@@ -317,9 +358,11 @@ class OfficeChart extends CustomPainter {
           previous = null;
           continue;
         }
-        final y = axis(p.y), base = axis(p.base);
-        if (horizontal || kind == 'column') {
-          final start = center(j) - slot * .37 + (stacked ? 0 : i * width);
+        final y = axis(p.y, series[i].axis),
+            base = axis(p.base, series[i].axis);
+        if (position >= 0) {
+          final start =
+              center(j) - slot * .37 + (stacked ? 0 : position * width);
           c.drawRect(
             horizontal
                 ? Rect.fromPoints(Offset(base, start), Offset(y, start + width))
@@ -335,7 +378,7 @@ class OfficeChart extends CustomPainter {
               : center(j);
           final point = Offset(x, y);
           if (!scatter && previous != null) {
-            if (kind == 'area') {
+            if (type(i) == 'area') {
               c.drawPath(
                 Path()..addPolygon([
                   previousBase!,
@@ -364,12 +407,17 @@ class OfficeChart extends CustomPainter {
 class OfficeSeries {
   OfficeSeries(Map<String, dynamic> j)
     : name = j['name'] as String,
+      kind = j['kind'] as String?,
+      secondary = j['secondary'] == true,
       color = j['color'] == null
           ? null
           : Color(0xff000000 | (j['color'] as int)),
       x = [for (final v in j['x'] as List) (v as num?)?.toDouble()],
       values = [for (final v in j['values'] as List) (v as num?)?.toDouble()];
   final String name;
+  final String? kind;
+  final bool secondary;
+  int get axis => secondary ? 1 : 0;
   final Color? color;
   final List<double?> values, x;
 }
@@ -377,7 +425,17 @@ class OfficeSeries {
 /// Shows the plotted data as a scrollable table for exact values and
 /// screen readers, including points separated by gaps in the cache.
 class ChartGallery extends StatefulWidget {
-  const ChartGallery(this.charts, {super.key, this.dismissible = false});
+  const ChartGallery(
+    this.charts, {
+    super.key,
+    this.dismissible = false,
+    this.onEdit,
+  });
+  final List<Map<String, dynamic>>? Function(
+    int index,
+    Map<String, Object?> changes,
+  )?
+  onEdit;
   final List<Map<String, dynamic>> charts;
   final bool dismissible;
 
@@ -388,44 +446,87 @@ class ChartGallery extends StatefulWidget {
 class _ChartGalleryState extends State<ChartGallery> {
   int index = 0;
   bool data = false;
+  List<Map<String, dynamic>>? edited;
 
   @override
   Widget build(BuildContext context) {
-    final charts = widget.charts;
+    final charts = edited ?? widget.charts;
     final chart = OfficeChart(charts[index]);
+    final navigation = [
+      IconButton(
+        tooltip: 'Previous chart',
+        icon: const Icon(Icons.chevron_left),
+        onPressed: index == 0 ? null : () => setState(() => index--),
+      ),
+      Text('${index + 1} / ${charts.length}'),
+      IconButton(
+        tooltip: 'Next chart',
+        icon: const Icon(Icons.chevron_right),
+        onPressed: index == charts.length - 1
+            ? null
+            : () => setState(() => index++),
+      ),
+    ];
     return Column(
       children: [
-        Row(
-          children: [
-            if (charts.length > 1) ...[
-              IconButton(
-                tooltip: 'Previous chart',
-                icon: const Icon(Icons.chevron_left),
-                onPressed: index == 0 ? null : () => setState(() => index--),
-              ),
-              Text('${index + 1} / ${charts.length}'),
-              IconButton(
-                tooltip: 'Next chart',
-                icon: const Icon(Icons.chevron_right),
-                onPressed: index == charts.length - 1
-                    ? null
-                    : () => setState(() => index++),
-              ),
-            ],
-            Expanded(
-              child: Text(
-                chart.title.isEmpty ? 'Chart' : chart.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            IconButton(
-              tooltip: data ? 'Show chart' : 'Show chart values',
-              icon: Icon(data ? Icons.bar_chart : Icons.table_rows_outlined),
-              onPressed: () => setState(() => data = !data),
-            ),
-            if (widget.dismissible) const CloseButton(),
-          ],
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final multiple = charts.length > 1;
+            final separate =
+                multiple &&
+                constraints.maxWidth <
+                    340 + MediaQuery.textScalerOf(context).scale(40);
+            final toolbar = Row(
+              children: [
+                if (multiple && !separate) ...navigation,
+                Expanded(
+                  child: Text(
+                    chart.title.isEmpty ? 'Chart' : chart.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                if (widget.onEdit != null && canEditChart(charts[index]))
+                  IconButton(
+                    tooltip: 'Edit chart',
+                    icon: const Icon(Icons.edit_outlined),
+                    onPressed: () async {
+                      final changes = await showChartEditor(
+                        context,
+                        charts[index],
+                      );
+                      if (!mounted || changes == null) return;
+                      final next = widget.onEdit!(index, changes);
+                      if (mounted && next != null && next.isNotEmpty) {
+                        setState(() {
+                          edited = next;
+                          index = math.min(index, next.length - 1);
+                        });
+                      }
+                    },
+                  ),
+                IconButton(
+                  tooltip: data ? 'Show chart' : 'Show chart values',
+                  icon: Icon(
+                    data ? Icons.bar_chart : Icons.table_rows_outlined,
+                  ),
+                  onPressed: () => setState(() => data = !data),
+                ),
+                if (widget.dismissible) const CloseButton(),
+              ],
+            );
+            if (!separate) return toolbar;
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                toolbar,
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: navigation,
+                ),
+              ],
+            );
+          },
         ),
         Expanded(
           child: data
@@ -483,6 +584,143 @@ class _ChartGalleryState extends State<ChartGallery> {
           },
         ),
       ),
+    );
+  }
+}
+
+bool _colorEditable(String? kind) =>
+    const {'line', 'area', 'column', 'bar'}.contains(kind);
+bool canEditChart(Map<String, dynamic> chart) =>
+    chart['editableTitle'] == true ||
+    (chart['series'] as List).any((s) => _colorEditable(s['kind'] as String?));
+
+Future<Map<String, Object?>?> showChartEditor(
+  BuildContext context,
+  Map<String, dynamic> chart,
+) => showDialog<Map<String, Object?>>(
+  context: context,
+  builder: (_) => _ChartEditor(chart),
+);
+
+class _ChartEditor extends StatefulWidget {
+  const _ChartEditor(this.chart);
+  final Map<String, dynamic> chart;
+  @override
+  State<_ChartEditor> createState() => _ChartEditorState();
+}
+
+class _ChartEditorState extends State<_ChartEditor> {
+  late final original = OfficeChart(widget.chart);
+  late final title = TextEditingController(text: original.title);
+  final colors = <int, int>{};
+  static const names = [
+    'Blue',
+    'Orange',
+    'Teal',
+    'Purple',
+    'Rose',
+    'Gold',
+    'Sky',
+    'Brown',
+    'Olive',
+    'Indigo',
+    'Plum',
+    'Slate',
+  ];
+
+  @override
+  void dispose() {
+    title.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final preview = OfficeChart({
+      ...widget.chart,
+      'title': title.text,
+      'series': [
+        for (final (i, s)
+            in (widget.chart['series'] as List)
+                .cast<Map<String, dynamic>>()
+                .indexed)
+          <String, dynamic>{
+            ...s,
+            if (colors.containsKey(i)) 'color': colors[i],
+          },
+      ],
+    });
+    final changed = title.text != original.title;
+    return AlertDialog(
+      title: const Text('Edit chart'),
+      scrollable: true,
+      content: SizedBox(
+        width: 460,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(height: 164, child: CustomPaint(painter: preview)),
+            const SizedBox(height: 14),
+            if (widget.chart['editableTitle'] == true)
+              TextField(
+                controller: title,
+                decoration: const InputDecoration(
+                  labelText: 'Chart title',
+                  border: OutlineInputBorder(),
+                ),
+                maxLength: 128,
+                onChanged: (_) => setState(() {}),
+              )
+            else
+              const Text('The title is linked or uses special formatting.'),
+            for (final (i, s) in original.series.indexed)
+              if (_colorEditable(s.kind)) ...[
+                const SizedBox(height: 10),
+                Text(
+                  '${original.name(i)} · ${s.kind}${s.secondary ? " · right axis" : ""}',
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+                Wrap(
+                  children: [
+                    for (final (j, color) in OfficeChart.palette.indexed)
+                      IconButton(
+                        tooltip: '${original.name(i)} · ${names[j]}',
+                        isSelected: preview._color(i) == color,
+                        icon: Icon(Icons.circle, color: color),
+                        selectedIcon: Icon(Icons.check_circle, color: color),
+                        onPressed: () => setState(() {
+                          if (original._color(i) == color) {
+                            colors.remove(i);
+                          } else {
+                            colors[i] = color.toARGB32() & 0xffffff;
+                          }
+                        }),
+                      ),
+                  ],
+                ),
+              ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: changed || colors.isNotEmpty
+              ? () => Navigator.pop(context, <String, Object?>{
+                  if (changed) 'title': title.text,
+                  'colors': [
+                    for (final entry in colors.entries)
+                      [entry.key, entry.value],
+                  ],
+                })
+              : null,
+          child: const Text('Apply'),
+        ),
+      ],
     );
   }
 }

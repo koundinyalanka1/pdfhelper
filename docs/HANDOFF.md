@@ -6,25 +6,38 @@ Start with [AGENTS.md](../AGENTS.md), [PLAN.md](../PLAN.md) and the
 [release steps](../README.md#validation-and-release). The October notes
 below are historical. Their working tree and release status have changed.
 
-- The Excel and PowerPoint compatibility changes require the matching
-  sheet and slide submodule revisions and the shared doc_opc chart reader.
-  Rebuild both native libraries. The older desktop archive described below
-  predates these changes.
-- Verified on Linux with optimized host libraries. Rust passed 207 shared
-  tests, 115 sheet tests and 50 slide tests. Two manual fixture writers
-  were ignored. The two Flutter plugins passed 11 tests. App tests passed
-  74 editor, chart, slide show, library and iWork cases and 14 additional
-  page imports with DOCHELPER_PAGE_SAMPLES set. Both plugins analyzed
-  cleanly. App analysis reported 117 informational notices.
-- For coverage, run test/compatibility/chart_show_test.dart and the sheet
-  and slide editor tests with both native library paths set. Check legacy
-  Excel and PowerPoint conversions against originals. XLSB still reads
-  stored formula results. Excel 5/95 handles local formulas only. Verify
-  saved array ranges in desktop Excel before relying on automatic resizing
-  in other applications. Supported chart previews use cached values or
-  current simple sheet ranges. Charts remain read-only. Use Present to
-  check entrance and exit steps, reduced motion and going back a step.
-  Recheck on macOS, Windows and Android before releasing.
+- The Excel and PowerPoint changes require the matching sheet and slide
+  submodules and the shared doc_opc chart code. Rebuild the native
+  libraries together. The older Linux and Android runs below describe
+  earlier revisions.
+- Optimized Linux runs passed 210 shared Rust tests, 117 sheet tests and
+  51 slide tests. Two manual fixture writers were ignored. The two
+  Flutter plugins passed 11 tests. The app passed 100 tests covering
+  the editors, library, chart edits, slide shows, iWork, page imports
+  and seven XLSB files. Both plugins analyzed cleanly. App analysis
+  reported 117 informational notices.
+- The Linux x64 release passed 31 more desktop, backup, OCR and PDF tests.
+  Its archive matched the built bundle on extraction. All 137 bindings
+  resolved. The extracted libraries passed a repeat run of 16 Office tests.
+  The Android debug APK passed signature and ZIP alignment checks. All
+  137 symbols were present on each of three ABIs. The 33 ELF64 libraries
+  passed the 16 KB checks. Device playback and native macOS and Windows
+  validation remain open.
+- Run test/compatibility/chart_show_test.dart and both editor screen tests
+  with the rebuilt libraries. Set DOCHELPER_XLSB_SAMPLES to the directory
+  containing the calamine XLSB fixtures for binary_sheet_test.dart.
+  DOCHELPER_IWORK_SAMPLES and DOCHELPER_PAGE_SAMPLES enable the other
+  local import suites. Sample documents stay outside version control.
+- XLSB and Excel 5/95 retain supported local formulas. Unsupported
+  formulas keep stored values. Test array resizing in desktop Excel
+  since it can treat saved ranges as fixed arrays. Inline LAMBDA helpers
+  work with scalar outputs. Named and recursive lambdas remain open.
+- Excel and PowerPoint support title and series colour edits on eligible
+  charts. Check mixed plots against the source, especially the right
+  axis. Simple sheet ranges refresh from cells. Other previews depend
+  on the file's cached data. Check curved motion paths, reverse steps and
+  reduced motion in Present. Paragraph animations, interactive triggers
+  and binary PPT shape animations are still unsupported.
 - [Desktop build instructions](../README.md#desktop-builds) cover Linux,
   Windows and macOS. Use Python 3.9+ on each host. Run
   `python3 scripts/build_desktop.py --test --package-dir build/desktop` to build,

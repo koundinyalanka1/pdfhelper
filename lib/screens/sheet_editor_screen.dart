@@ -1821,7 +1821,7 @@ class _SheetEditorScreenState extends State<SheetEditorScreen> {
         if (_editing && _typedFunction != null) _buildFunctionHints(),
         Expanded(
           child: chart && data.charts.isNotEmpty
-              ? ChartGallery(data.charts, key: ValueKey(data))
+              ? ChartGallery(data.charts, key: ValueKey(data), onEdit: _formatChart)
               : chart
               ? Center(
                   child: Text(
@@ -2007,6 +2007,11 @@ class _SheetEditorScreenState extends State<SheetEditorScreen> {
     );
   }
 
+  List<Map<String, dynamic>>? _formatChart(int index, Map<String, Object?> changes) {
+    if (!_apply({'op': 'formatChart', 'sheet': _sheet, 'index': index, ...changes})) return null;
+    return _data?.charts;
+  }
+
   Widget _buildToolbar() {
     final s = _activeStyle;
     Widget toggle(IconData icon, String tip, bool on, VoidCallback onTap) => IconButton(
@@ -2038,7 +2043,7 @@ class _SheetEditorScreenState extends State<SheetEditorScreen> {
                     insetPadding: const EdgeInsets.all(16),
                     child: Padding(
                       padding: const EdgeInsets.all(12),
-                      child: ChartGallery(charts, dismissible: true),
+                      child: ChartGallery(charts, dismissible: true, onEdit: _formatChart),
                     ),
                   ),
                 );

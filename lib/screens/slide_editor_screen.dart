@@ -24,6 +24,7 @@ import '../utils/error_logger.dart';
 import '../utils/format_utils.dart';
 import '../widgets/desktop_shortcuts.dart';
 import '../widgets/import_details.dart';
+import '../widgets/office_chart.dart';
 import '../widgets/slide/slide_images.dart';
 import '../widgets/slide/slide_painter.dart';
 import 'archive_screen.dart';
@@ -626,6 +627,14 @@ class _SlideEditorScreenState extends State<SlideEditorScreen> {
   /// Edit a shape's text (or a table cell's) in a sheet. Returns whether
   /// the text ends up non-empty.
   Future<bool> _editText(SlideItem it, {(int, int)? cell}) async {
+    if (it.chart != null && canEditChart(it.chart!)) {
+      final slide = _current;
+      final changes = await showChartEditor(context, it.chart!);
+      if (!mounted || changes == null || slide != _current) return false;
+      return _apply((d) => d.apply({
+        'op': 'formatChart', 'slide': slide, 'shape': it.id, ...changes,
+      }), keepSelection: true) != null;
+    }
     final box = cell != null
         ? it.table!.rows[cell.$1].$2[cell.$2].text
         : it.text;
@@ -996,7 +1005,7 @@ class _SlideEditorScreenState extends State<SlideEditorScreen> {
     });
     final emptyPlaceholder =
         hit.placeholder != null && (hit.text?.isEmpty ?? false);
-    if ((again || emptyPlaceholder) && hit.kind == SlideItemKind.shape) {
+    if ((again || emptyPlaceholder) && (hit.kind == SlideItemKind.shape || hit.chart != null)) {
       _editText(hit);
     }
   }
@@ -1677,7 +1686,7 @@ class _SlideEditorScreenState extends State<SlideEditorScreen> {
                         _selected = item.id;
                         _cell = null;
                       });
-                      if (item.text != null) unawaited(_editText(item));
+                      if (item.text != null || item.chart != null) unawaited(_editText(item));
                     },
                     prompts: true,
                     hiddenId: drag != null ? sel?.id : null,
@@ -1926,8 +1935,10 @@ class _SlideEditorScreenState extends State<SlideEditorScreen> {
         }),
         _tool(
           Icons.edit_outlined,
-          'Edit text',
-          hasText ? () => _editText(it, cell: _cell) : null,
+          it.chart != null ? 'Edit chart' : 'Edit text',
+          hasText || (it.chart != null && canEditChart(it.chart!))
+              ? () => _editText(it, cell: _cell)
+              : null,
         ),
         _tool(
           Icons.format_bold_rounded,

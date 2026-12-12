@@ -13,6 +13,7 @@ import 'package:pdfhelper/services/recent_files_service.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../support/chart_fixtures.dart';
 import '../support/fake_path_provider.dart';
 import '../support/store_zip.dart';
 
@@ -232,6 +233,25 @@ void main() {
     await tester.tap(find.text('Hide in slide show'));
     await settle(tester);
     expect(find.byIcon(Icons.visibility_off_outlined), findsOneWidget);
+  }, skip: !available);
+
+  testWidgets('edit and save a PowerPoint chart from the slide canvas', (tester) async {
+    final file = File('${root.path}/chart.pptx')..writeAsBytesSync(storeZip(chartDeck()));
+    await tester.pumpWidget(app(SlideEditorScreen(path: file.path)));
+    await flush(tester);
+    await tapSlide(tester, .5, .5);
+    await tester.tap(find.text('Edit chart'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Chart title'), 'January costs');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Apply'));
+    await settle(tester);
+    await tester.tap(find.text('Save'));
+    await flush(tester);
+    final copy = (await tester.runAsync(() => SlideCore.open(file.path)))!;
+    expect(copy.scene(0).items.single.chart!['title'], 'January costs');
+    expect(copy.scene(0).steps, 2);
+    copy.close();
   }, skip: !available);
 
   testWidgets('presents the deck and comes back', (tester) async {

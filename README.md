@@ -42,7 +42,7 @@ Each presentation has four slides and speaker notes.
 | Hangul (HWP 5 and HWPX) | Import the main paragraphs into a DOCX copy. Tables can be flattened or omitted. Older HWP and protected files are unsupported. PDF output needs system fonts for the document's language. |
 | Apple Pages (PAGES) | Import the body of supported XML and IWA packages into a DOCX copy. Text boxes, pictures, templates and page layout may be missing. Look for a saved preview in the original package. |
 | Excel 5/95 (XLS) | Save an XLSX copy with supported local formulas, number formats and row and column sizes. Other formulas keep their stored results, which can be stale. Charts and some styling are omitted. |
-| Excel Binary Workbook (XLSB) | Save an XLSX copy with stored results, number formats and row and column sizes. Formulas, charts and macros are omitted. |
+| Excel Binary Workbook (XLSB) | Save an XLSX copy with supported local formulas, number formats and row and column sizes. Other formulas use their last stored results and will not update. Charts and macros are omitted. |
 | PowerPoint 97–2003 (PPT) | Convert to PPTX with slide visibility and supported transitions. Check the layout. Legacy shape animations and sounds are omitted. |
 | Early Excel worksheets (BIFF2–4), OpenOffice Calc (SXC), Lotus 1-2-3 (WKS and WK1), dBASE (DBF), SYLK (SLK and SYLK) and DIF | Import stored cell values and save an XLSX copy. Cached results can be stale. Dates may be serial numbers. Formula definitions, formatting, charts and database memo files are omitted. |
 | Draw (ODG, OTG, FODG) and early OpenOffice Impress and Draw (SXI, STI, SXD, STD) | Open drawings and slides in Slides and save a new ODP. Some styles, embedded objects and effects can change. |
@@ -66,20 +66,34 @@ blocks the output, the formula shows `#SPILL!` and leaves the existing
 value alone. A result can fill up to 100,000 cells within the workbook
 budget. Excel may open saved results as fixed array ranges.
 
+For example, put `=MAP(SEQUENCE(3),LAMBDA(x,x*x))` in A1. The results
+are 1, 4 and 9. In B1, enter `=SUM(A1#)` to total the range. Changing
+the 3 to a 4 in A1 updates the total from 14 to 30. You can also use
+inline `LAMBDA` with `REDUCE`, `SCAN`, `BYROW`, `BYCOL` and `MAKEARRAY`.
+Named and recursive lambdas are unsupported.
+
 In an Excel workbook, open a chart tab or choose **View charts** on the
 sheet toolbar. **Show chart values** displays the data in a table. Simple
 local ranges reflect edits. Other sources use saved values when available.
 PowerPoint uses saved values. Previews cover column, bar, area, line,
 scatter, pie and doughnut charts. They show at most 12 series and 512
-points per series. Combination charts, secondary axes, custom styling and
-3D effects can be missing. Editing the chart definition is unsupported.
+points per series. Supported combinations of columns, lines and areas
+can use two value scales. Series on the right axis are marked **(R)**.
+Stacked combinations, custom styling and 3D effects can be missing.
+
+Choose **Edit chart** in the chart gallery or select a PowerPoint chart
+on a slide and choose **Edit chart**. Preview a new title or series
+colour, choose **Apply**, then save. Linked and complex titles are
+protected. You can change series colours on line, bar, column and area
+plots with simple fills. Chart types and source ranges stay unchanged.
 
 In **Present**, tap, swipe, or use the arrow keys to move through builds
 and slides. Escape ends the show. PowerPoint supports whole-shape appear,
 fade, wipe and fly entrances and exits, plus fade, push, cover and wipe
-transitions. Reduced motion keeps the steps and skips the movement.
-Directions and timing can differ. Paragraph builds, motion paths, media
-and interactive triggers are outside this playback subset. Slide PDF
+transitions. It follows simple straight and curved motion paths on
+PPTX slides. Reduced motion keeps the steps and skips the movement.
+Directions and timing can differ. Paragraph builds, media and
+interactive triggers are outside this playback subset. Slide PDF
 exports are static and include supported chart previews.
 
 For imported documents, **Save** creates a separate file even before the

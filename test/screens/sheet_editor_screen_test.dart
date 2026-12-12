@@ -109,11 +109,25 @@ void main() {
     await tester.tap(find.byTooltip('Show chart values'));
     await tester.pump();
     expect(find.text('12.0'), findsOneWidget);
+    await tester.tap(find.byTooltip('Edit chart'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Chart title'), 'Household costs');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.text('Household costs'), findsOneWidget);
     await tester.tap(find.byType(CloseButton));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Graph'));
     await flush(tester);
+    expect(find.text('Household costs'), findsOneWidget);
+    await tester.tap(find.byTooltip('Undo'));
+    await until(tester, find.text('Expenses'));
     expect(find.text('Expenses'), findsOneWidget);
+    await tester.tap(find.byTooltip('Redo'));
+    await until(tester, find.text('Household costs'));
+    expect(find.text('Household costs'), findsOneWidget);
     expect(find.byType(SheetGrid), findsNothing);
     await tester.tap(find.text('Sales'));
     await flush(tester);
@@ -185,6 +199,35 @@ void main() {
       });
     }, skip: !available);
   }
+
+  testWidgets('editing an array anchor updates the spill range and its total', (tester) async {
+    final path = '${root.path}/sequence.xlsx';
+    await tester.runAsync(() async {
+      final book = SheetCore.create();
+      book.setCell(0, 0, 0, '=SEQUENCE(2)');
+      book.setCell(0, 0, 1, '=SUM(A1#)');
+      await saveBook(book, path);
+      book.close();
+    });
+    await tester.pumpWidget(app(SheetEditorScreen(path: path)));
+    await flush(tester);
+    await tester.tap(find.byType(TextField).first);
+    await tester.pump();
+    await tester.enterText(find.byType(TextField).first, '=MAP(SEQUENCE(3),LAMBDA(x,x*x))');
+    await tester.testTextInput.receiveAction(TextInputAction.newline);
+    await tester.pump();
+    if (find.byTooltip('Cancel').evaluate().isNotEmpty) {
+      await tester.tap(find.byTooltip('Cancel'));
+      await tester.pump();
+    }
+    await tapCell(tester, 2, 0);
+    expect(formulaText(tester), '9');
+    await tester.tap(find.text('Save'));
+    await flush(tester);
+    final copy = (await tester.runAsync(() => SheetCore.open(path)))!;
+    expect(copy.cell(0, 0, 1).text, '14');
+    copy.close();
+  }, skip: !available);
 
   testWidgets('types into a cell, recalculates and saves', (tester) async {
     late String path;

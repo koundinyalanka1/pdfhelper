@@ -1556,6 +1556,12 @@ match:
   show uses whole-shape builds, transitions and reduced motion. PPT import
   keeps hidden slides and selected transitions. See the hand-off for limits.
 
+- **2026-12-12.** Added local formula conversion for XLSB, inline LAMBDA
+  helpers, spill references and edits to array anchors. Added mixed
+  charts with two value scales, title and series colour edits in Excel
+  and PowerPoint, and straight and curved paths in the PPTX slide show.
+  See the hand-off for format limits and native checks.
+
 ## Next steps (for the next session)
 
 Build and validate on macOS 14+ and Windows using the desktop checklist in
