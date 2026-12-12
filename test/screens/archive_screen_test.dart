@@ -230,6 +230,37 @@ void main() {
       return file.path;
     }
 
+    testWidgets('Pages offers a saved PDF ahead of its cover', (tester) async {
+      final file = File('${root.path}/Book.pages')
+        ..writeAsBytesSync(_storedZip([
+          const _ZipEntry('preview.jpg', 'cover'),
+          const _ZipEntry('QuickLook/Preview.pdf', 'pdf'),
+        ]));
+      await open(tester, file.path);
+      await until(tester, find.text('Open embedded PDF'));
+      expect(find.text('View saved picture'), findsNothing);
+    });
+
+    testWidgets('Draw marks an embedded thumbnail as a thumbnail', (tester) async {
+      final file = File('${root.path}/Art.odg')
+        ..writeAsBytesSync(_storedZip([
+          const _ZipEntry('Thumbnails/thumbnail.png', 'thumbnail'),
+        ]));
+      await open(tester, file.path);
+      await until(tester, find.text('View saved thumbnail'));
+    });
+
+    testWidgets('skips locked and unsafe previews', (tester) async {
+      final file = File('${root.path}/Budget.numbers')
+        ..writeAsBytesSync(_storedZip([
+          const _ZipEntry('preview.jpg', 'locked', encrypted: true),
+          const _ZipEntry('../preview.pdf', 'outside'),
+          const _ZipEntry('QuickLook/Preview.pdf', 'link', symlink: true),
+        ]));
+      await open(tester, file.path);
+      await until(tester, find.text('No supported preview found'));
+    });
+
     testWidgets('lists folders first, then files, with their names', (
       tester,
     ) async {

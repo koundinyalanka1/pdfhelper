@@ -231,6 +231,8 @@ class MainActivity : FlutterActivity() {
             }
         }
         when (extension) {
+            "epub", "sxw", "pages", "numbers", "key", "odg", "vsdx",
+            "sxi", "sxc", "xps", "oxps", "xlsb" -> require(isZip(header)) { "The selected document is not a valid package" }
             "zip" -> require(isZip(header)) { "The selected file is not a ZIP archive" }
             "gz", "tgz" -> require(isGzip(header)) { "The selected file is not a gzip archive" }
             "tar" -> require(isTar(header)) { "The selected file is not a TAR archive" }
@@ -251,6 +253,10 @@ class MainActivity : FlutterActivity() {
         if (isZip(header)) {
             val text = String(header, 0, minOf(header.size, 8192), Charsets.ISO_8859_1)
             return when {
+                text.contains("mimetypeapplication/epub+zip") -> "epub"
+                text.contains("mimetypeapplication/vnd.sun.xml.writer") -> "sxw"
+                text.contains("mimetypeapplication/vnd.sun.xml.calc") -> "sxc"
+                text.contains("xl/workbook.bin") -> "xlsb"
                 text.contains("application/vnd.oasis.opendocument.text") -> "odt"
                 text.contains("application/vnd.oasis.opendocument.spreadsheet") -> "ods"
                 text.contains("application/vnd.oasis.opendocument.presentation") -> "odp"
@@ -258,6 +264,18 @@ class MainActivity : FlutterActivity() {
                 text.contains("xl/workbook.xml") || text.contains("xl/") -> "xlsx"
                 text.contains("ppt/presentation.xml") || text.contains("ppt/") -> "pptx"
                 else -> "zip"
+            }
+        }
+        if (isCfb(header)) {
+            for (at in 512..(header.size - 128) step 128) {
+                val length = header[at + 64].toInt() and 255
+                if (header[at + 66].toInt() != 2 || header[at + 65].toInt() != 0 ||
+                    length !in 4..64 || length % 2 != 0) continue
+                when (String(header, at, length, Charsets.UTF_16LE)) {
+                    "WordDocument\u0000" -> return "doc"
+                    "Book\u0000", "Workbook\u0000" -> return "xls"
+                    "PowerPoint Document\u0000" -> return "ppt"
+                }
             }
         }
         if (startsWithRtf(header)) return "rtf"
@@ -482,14 +500,17 @@ class MainActivity : FlutterActivity() {
             "yaml", "yml", "toml", "properties", "srt", "vtt", "sh", "bat",
             "py", "dart", "java", "kt", "c", "h", "cpp", "cs", "go", "rs",
             "swift", "sql", "tex", "nfo", "vcf", "ics",
+            "dbf", "wk1", "wks", "slk", "sylk", "dif",
             "xlsx", "xlsm", "xltx", "xltm", "ods", "ots", "fods", "csv", "tsv",
             "tab", "xls", "xlt", "et", "ett",
+            "epub", "fb2", "abw", "sxw", "wri",
             "docx", "docm", "dotx", "dotm", "odt", "ott", "fodt", "rtf",
             "doc", "dot", "wps", "wpt",
             "pptx", "pptm", "ppsx", "ppsm", "potx", "potm", "odp", "otp", "fodp",
             "ppt", "pps", "pot", "dps", "dpt",
             "jpg", "jpeg", "jpe", "jfif", "png", "webp", "gif", "bmp", "dib",
             "heic", "heif", "avif", "tif", "tiff", "ico",
+            "pages", "numbers", "key", "odg", "vsdx", "sxi", "sxc", "xps", "oxps", "xlsb",
             "zip", "tar", "gz", "tgz",
         )
 
@@ -525,6 +546,16 @@ class MainActivity : FlutterActivity() {
             "application/xhtml+xml" to "xhtml",
             "multipart/related" to "mht",
             "application/x-mimearchive" to "mht",
+            "application/epub+zip" to "epub",
+            "application/x-fictionbook+xml" to "fb2",
+            "application/x-abiword" to "abw",
+            "application/vnd.sun.xml.writer" to "sxw",
+            "application/x-mswrite" to "wri",
+            "application/x-dbf" to "dbf",
+            "application/x-123" to "wk1",
+            "application/vnd.lotus-1-2-3" to "wks",
+            "application/x-sylk" to "slk",
+            "application/x-dif" to "dif",
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" to "xlsx",
             "application/vnd.openxmlformats-officedocument.spreadsheetml.template" to "xltx",
             "application/vnd.ms-excel.sheet.macroenabled.12" to "xlsm",
@@ -574,6 +605,16 @@ class MainActivity : FlutterActivity() {
             "application/vnd.oasis.opendocument.text-flat-xml" to "fodt",
             "application/vnd.oasis.opendocument.spreadsheet-flat-xml" to "fods",
             "application/vnd.oasis.opendocument.presentation-flat-xml" to "fodp",
+            "application/vnd.apple.pages" to "pages",
+            "application/vnd.apple.numbers" to "numbers",
+            "application/vnd.apple.keynote" to "key",
+            "application/vnd.oasis.opendocument.graphics" to "odg",
+            "application/vnd.ms-visio.drawing" to "vsdx",
+            "application/vnd.sun.xml.impress" to "sxi",
+            "application/vnd.sun.xml.calc" to "sxc",
+            "application/vnd.ms-xpsdocument" to "xps",
+            "application/oxps" to "oxps",
+            "application/vnd.ms-excel.sheet.binary.macroenabled.12" to "xlsb",
             "application/zip" to "zip",
             "application/x-zip-compressed" to "zip",
             "application/gzip" to "gz",

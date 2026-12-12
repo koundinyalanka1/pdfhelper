@@ -7,8 +7,10 @@ who does real office work on a phone instead of a laptop.
 This file is the plan and the progress record. It is updated as work lands.
 See the [progress log](#progress-log) at the end.
 
-Updated 2026-12-12. The document safety work covers the app, the six
-engines and the shared save path. See [docs/HANDOFF.md](docs/HANDOFF.md)
+Updated 2026-12-12. Files now offers direct opening, templates and a searchable
+[format guide](README.md#start-a-document-or-open-an-older-file). Earlier
+Word and Excel files can be saved as new copies. The document safety work
+covers the app, the six engines and the shared save path. See [docs/HANDOFF.md](docs/HANDOFF.md)
 for the latest checks and the remaining Android release work.
 
 ## 1. What "done" looks like
@@ -1486,6 +1488,15 @@ match:
   content, slide duplicates carry their notes, text matches handle overlaps,
   ZIP creation resolves conflicting folders, and PDF fixtures retain their bytes.
   Android build checks now cover lockfiles and packaged native symbols.
+
+- **2026-12-12.** Added six editable Office templates, a searchable format
+  guide and file actions for phones and tablets. Added body-text import for
+  Word 6/95, Write, EPUB, FB2, AbiWord and SXW. Added stored-value import for
+  early Excel, XLSB, SXC, Lotus, DBF, SYLK and DIF. Word, Sheets and Slides
+  can save a converted copy without a dummy edit. The archive screen offers
+  stored previews for supported packages, and explains missing previews.
+  The [format table](README.md#start-a-document-or-open-an-older-file)
+  records the limits of each path.
 
 ## Next steps (for the next session)
 

@@ -13,6 +13,7 @@ import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../models/doc_kind.dart';
+import '../models/office_template.dart';
 import '../providers/theme_provider.dart';
 import '../services/document_save_service.dart';
 import '../services/editor_draft.dart';
@@ -39,6 +40,7 @@ class DocumentEditorScreen extends StatefulWidget {
     required this.path,
     this.title,
     this.isNew = false,
+    this.template,
   });
 
   /// The file. For a new document, where its first save goes.
@@ -47,6 +49,7 @@ class DocumentEditorScreen extends StatefulWidget {
 
   /// Start a new, empty document instead of reading [path].
   final bool isNew;
+  final OfficeTemplate? template;
 
   @override
   State<DocumentEditorScreen> createState() => _DocumentEditorScreenState();
@@ -135,7 +138,9 @@ class _DocumentEditorScreenState extends State<DocumentEditorScreen> {
   bool _matchCase = false;
 
   DocLook get _look => DocLook(scale: 1.3 * _zoom);
-  String get _name => widget.title ?? documentDisplayName(widget.path);
+  String get _name => _convertedPath == null
+      ? widget.title ?? documentDisplayName(widget.path)
+      : documentDisplayName(_workingPath);
   bool get _dirty =>
       (_info?.modified ?? false) || (_ctrl?.dirty ?? false) || _restored;
 
@@ -185,6 +190,7 @@ class _DocumentEditorScreenState extends State<DocumentEditorScreen> {
         return;
       }
       _doc = doc;
+      if (widget.isNew) widget.template?.populateWord(doc);
       _restored = restore;
       _openedFromDraft = restore;
       _reload(edited: false);
@@ -954,11 +960,12 @@ class _DocumentEditorScreenState extends State<DocumentEditorScreen> {
     if (doc == null) return false;
     try {
       final target = _savesAsNewFile
-          ? _convertedPath ??= await _newCopyPath()
+          ? _convertedPath ?? await _newCopyPath()
           : _neverSaved
           ? _workingPath
           : await DocumentSaveService.workingPathFor(_workingPath);
       await doc.save(target);
+      if (_savesAsNewFile) _convertedPath = target;
       _neverSaved = false;
       _restored = false;
       _workingPath = target;
@@ -1360,7 +1367,8 @@ class _DocumentEditorScreenState extends State<DocumentEditorScreen> {
           onPressed: info?.canRedo == true ? _redo : null,
         ),
         TextButton(
-          onPressed: (_dirty || _neverSaved) && !_saving && _doc != null
+          onPressed: (_dirty || _neverSaved ||
+                  (info != null && _convertedPath == null && _savesAsNewFile)) && !_saving && _doc != null
               ? _save
               : null,
           child: _saving

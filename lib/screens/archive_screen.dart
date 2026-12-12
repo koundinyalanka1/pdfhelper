@@ -169,6 +169,37 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
   _Problem? _problem;
   ArchiveListing? _listing;
   _Folder? _folder;
+  _File? _preview;
+
+  bool get _isPackage =>
+      DocKind.packageExtensions.contains(DocKind.extensionOf(widget.path));
+
+  // Only consider known preview paths. Pictures elsewhere in the file may
+  // be private attachments or individual shapes, unrelated to the cover.
+  static _File? _findPreview(List<ArchiveEntry> entries) {
+    const paths = [
+      'quicklook/preview.pdf', 'preview.pdf',
+      'preview.jpg', 'preview.jpeg', 'preview.png', 'preview-web.jpg',
+      'quicklook/thumbnail.jpg', 'quicklook/thumbnail.png',
+      'thumbnails/thumbnail.png', 'docprops/thumbnail.jpeg',
+      'docprops/thumbnail.jpg', 'docprops/thumbnail.png', 'preview-micro.jpg',
+    ];
+    _File? result;
+    var best = paths.length;
+    for (final entry in entries) {
+      final path = entry.safePath;
+      if (path == null || path != entry.path || entry.isDir || entry.size <= 0 ||
+          entry.size > 64 * 1024 * 1024 || _whyNot(entry) != null) {
+        continue;
+      }
+      final rank = paths.indexOf(path.toLowerCase());
+      if (rank < 0 || rank >= best) continue;
+      result = _File(entry, path, path.split('/').last);
+      best = rank;
+      if (rank == 0) break;
+    }
+    return result;
+  }
 
   /// The header's counts and size, worked out once: the header is built
   /// again on every progress update.
@@ -208,6 +239,7 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
       final size = listing.entries.fold<int>(0, (sum, e) => sum + e.size);
       setState(() {
         _listing = listing;
+        if (_isPackage) _preview = _findPreview(listing.entries);
         _folder = root;
         _totals = [
           _count(files, 'file'),
@@ -911,7 +943,7 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
             itemBuilder: (context, i) {
               if (i == 0) {
                 return folder.isRoot
-                    ? _buildHeader(_listing!)
+                    ? _buildRootHeader(_listing!)
                     : _buildUpRow(folder.parent!);
               }
               if (i == 1) return _buildPathLine(folder);
@@ -1013,6 +1045,38 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildRootHeader(ArchiveListing listing) {
+    if (!_isPackage) return _buildHeader(listing);
+    final preview = _preview;
+    final isPdf = preview != null && DocKind.extensionOf(preview.path) == 'pdf';
+    final thumbnail = preview?.path.toLowerCase().contains('thumbnail') == true ||
+        preview?.name.toLowerCase() == 'preview-micro.jpg';
+    return Column(
+      children: [
+        ListTile(
+          leading: Icon(isPdf ? Icons.picture_as_pdf : Icons.image_outlined),
+          title: Text(
+            preview == null
+                ? 'No supported preview found'
+                : isPdf
+                ? 'Open embedded PDF'
+                : thumbnail
+                ? 'View saved thumbnail'
+                : 'View saved picture',
+          ),
+          subtitle: Text(
+            preview == null
+                ? 'Browse the package below. This document cannot be edited here.'
+                : 'This saved preview may be incomplete or out of date.',
+          ),
+          trailing: preview == null ? null : const Icon(Icons.chevron_right),
+          onTap: preview == null || _busy != null ? null : () => _open(preview),
+        ),
+        _buildHeader(listing),
+      ],
     );
   }
 

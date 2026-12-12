@@ -6,6 +6,23 @@ Start with [AGENTS.md](../AGENTS.md), [PLAN.md](../PLAN.md) and the
 [release steps](../README.md#validation-and-release). The October notes
 below are historical. Their working tree and release status have changed.
 
+- The Files tab has Open file, Templates and Formats. The six templates use
+  the editors' in-memory documents. See the [format table](../README.md#start-a-document-or-open-an-older-file)
+  for text imports, stored-value imports and package previews. Use Open file
+  for Keynote. The storage scan deliberately ignores the shared `.key` suffix.
+- Rebuild Word and Sheet for the host and Android. Their new import paths
+  are in `word_core/src/bookshelf.rs` and `sheet_core/src/vintage.rs` plus
+  `vintage/packaged.rs`. Test the Files flow in
+  `test/screens/library_workspace_test.dart`, the three editor suites and
+  `test/screens/archive_screen_test.dart`. The large-document test also
+  exercises the faster plain DOCX paragraph path for counts and replacement.
+- Twelve public files were opened, converted and reopened through the Linux
+  Flutter plugins. Apache POI supplied Word6, Word6_sections, Word6_sections2
+  and Word95. Calamine supplied biff5_write and seven binary Excel workbooks
+  including short_cell_records and sheet_names_order. Original bytes, imported
+  text, stored worksheet values and sheet order were checked. These samples
+  do not cover every variant. Still test Android provider permissions, large
+  text, landscape mode and public saves on a device.
 - The assistant is enabled. A change to an existing file requires a preview
   and a current source revision. A failed public copy can be retried separately.
   Use a full path for ambiguous names and a sheet index for workbook edits.

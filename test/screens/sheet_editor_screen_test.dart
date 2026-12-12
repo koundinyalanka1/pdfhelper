@@ -362,6 +362,26 @@ void main() {
     expect(File(path).existsSync(), isTrue);
   }, skip: !available);
 
+  testWidgets('convert SYLK to XLSX without editing the source', (
+    tester,
+  ) async {
+    const source = 'ID;P\nC;X1;Y1;K42\nE\n';
+    final file = File('${root.path}/Totals.slk')..writeAsStringSync(source);
+    await tester.pumpWidget(app(SheetEditorScreen(path: file.path)));
+    await until(tester, find.byType(SheetGrid));
+    await tester.tap(find.text('Save'));
+    await tester.pump();
+    await until(tester, find.text('Totals.xlsx'));
+    final saved = File('${root.path}/documents/Edited/Totals.xlsx');
+    expect(saved.existsSync(), isTrue);
+    await tester.runAsync(() async {
+      final book = await SheetCore.open(saved.path);
+      expect(book.cell(0, 0, 0).text, '42');
+      book.close();
+    });
+    expect(file.readAsStringSync(), source);
+  }, skip: !available);
+
   testWidgets('a flat OpenDocument spreadsheet is saved as a new .ods', (
     tester,
   ) async {

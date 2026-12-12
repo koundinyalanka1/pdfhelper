@@ -263,6 +263,22 @@ void main() {
     expect(paras, ['Shopping list']);
   }, skip: !available);
 
+  testWidgets('convert FictionBook without first changing its contents', (
+    tester,
+  ) async {
+    const source = '<FictionBook><body><section><p>Chapter one</p></section></body></FictionBook>';
+    final file = File('${root.path}/Book.fb2')..writeAsStringSync(source);
+    await tester.pumpWidget(app(DocumentEditorScreen(path: file.path)));
+    await until(tester, find.textContaining('Chapter one', findRichText: true));
+    await tester.tap(find.text('Save'));
+    await tester.pump();
+    await until(tester, find.text('Book.docx'));
+    final saved = File('${root.path}/documents/Edited/Book.docx');
+    expect(saved.existsSync(), isTrue);
+    expect(await tester.runAsync(() => paragraphsOf(saved.path)), ['Chapter one']);
+    expect(file.readAsStringSync(), source);
+  }, skip: !available);
+
   testWidgets('an RTF file is edited and saved as a Word document', (
     tester,
   ) async {

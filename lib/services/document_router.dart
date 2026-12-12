@@ -109,6 +109,15 @@ class DocumentRouter {
   static Future<DocKind?> resolveKind(String path) async {
     final ext = DocKind.extensionOf(path);
     if (_unsupportedExtensions.contains(ext)) return null;
+    // Keynote shares its extension with private keys. Only accept a package.
+    if (ext == 'key') {
+      final head = _readHeadSync(path);
+      return head != null && head.length >= 4 &&
+              head[0] == 0x50 && head[1] == 0x4b &&
+              head[2] == 3 && head[3] == 4
+          ? DocKind.archive
+          : null;
+    }
     final canByExt = DocKind.canOpenPath(path);
     if (canByExt && !_sniffableMarkupExtensions.contains(ext)) {
       return DocKind.ofPath(path);

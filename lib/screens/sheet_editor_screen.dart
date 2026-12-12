@@ -10,6 +10,7 @@ import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../models/doc_kind.dart';
+import '../models/office_template.dart';
 import '../providers/theme_provider.dart';
 import '../services/document_save_service.dart';
 import '../services/editor_draft.dart';
@@ -50,6 +51,7 @@ class SheetEditorScreen extends StatefulWidget {
     required this.path,
     this.title,
     this.isNew = false,
+    this.template,
   });
 
   /// The file. For a new workbook, where its first save goes.
@@ -58,6 +60,7 @@ class SheetEditorScreen extends StatefulWidget {
 
   /// Start a new, empty workbook instead of reading [path].
   final bool isNew;
+  final OfficeTemplate? template;
 
   @override
   State<SheetEditorScreen> createState() => _SheetEditorScreenState();
@@ -180,6 +183,7 @@ class _SheetEditorScreenState extends State<SheetEditorScreen> {
         return;
       }
       _book = book;
+      if (widget.isNew) widget.template?.populateSheet(book);
       _restored = restore;
       _openedFromDraft = restore;
       _functions = SheetCore.functionNames();
@@ -1420,7 +1424,8 @@ class _SheetEditorScreenState extends State<SheetEditorScreen> {
   /// are never written to, whatever the engine found in them.
   bool get _savesAsNewFile =>
       _needsWorkbookCopy ||
-      const {'xls', 'xlt', 'et', 'ett', 'fods'}.contains(DocKind.extensionOf(_workingPath)) ||
+      const {'xls', 'xlt', 'et', 'ett', 'fods', 'sxc', 'xlsb',
+        'dbf', 'wk1', 'wks', 'dif', 'slk', 'sylk'}.contains(DocKind.extensionOf(_workingPath)) ||
       !(_info?.writesBack ?? true) ||
       (_openedFromDraft &&
           !const {'xlsx', 'xlsm', 'xltx', 'xltm', 'ods', 'ots', 'csv', 'tsv'}
@@ -1670,7 +1675,8 @@ class _SheetEditorScreenState extends State<SheetEditorScreen> {
           onPressed: info?.canRedo == true && !_busy ? _redo : null,
         ),
         TextButton(
-          onPressed: (_dirty || _neverSaved) && !_saving && !_busy && _book != null ? _save : null,
+          onPressed: (_dirty || _neverSaved ||
+                  (info != null && _convertedPath == null && _savesAsNewFile)) && !_saving && !_busy && _book != null ? _save : null,
           child: _saving
               ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
               : const Text('Save', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),

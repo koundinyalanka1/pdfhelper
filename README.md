@@ -21,6 +21,25 @@ Start with the [documentation index](docs/README.md):
 - [Improvements](IMPROVEMENTS.md): work beyond the current baseline.
 - [Plan](PLAN.md): the DocHelper roadmap, with one engine library per kind of file.
 
+## Start a document or open an older file
+
+On **Files**, use **Open file** to pick a document even if the phone has
+no filter for that extension. In **Formats**, search for an extension or
+a program name to see what can be edited and what needs a new copy.
+**Templates** starts a letter, meeting notes, monthly budget, invoice,
+project proposal or progress update. The spreadsheets calculate totals.
+Each presentation has four slides and speaker notes.
+
+| Files | What to expect |
+| --- | --- |
+| Word 6/95, Windows Write (WRI), AbiWord (ABW), early OpenOffice Writer (SXW), unprotected EPUB and FictionBook (FB2) | Import body text and save a DOCX copy. Layout and pictures are omitted. Fast-saved Word 6/95 and some code pages are unsupported. EPUB requires readable XHTML in the book's reading order. |
+| Early Excel worksheets (BIFF2–4), Excel 5/95 (XLS), binary Excel (XLSB), OpenOffice Calc (SXC), Lotus 1-2-3 (WKS and WK1), dBASE (DBF), SYLK (SLK and SYLK) and DIF | Import stored cell values and save an XLSX copy. Cached results can be stale. Dates may be serial numbers. Formula definitions, formatting, charts and database memo files are omitted. |
+| ZIP packages from Apple Pages, Numbers and Keynote, Draw (ODG), Visio (VSDX), OpenOffice Impress (SXI), XPS and OXPS | Browse package contents and open a saved PDF or picture if present. A thumbnail may show only the cover. There is no native page rendering or editing for these packages. Use **Open file** for Keynote because private keys can also end in `.key`. |
+
+For imported documents, **Save** creates a separate file even before the
+first edit. Keep the original to preserve anything the importer cannot read.
+Encrypted files and application-specific variants may need the original app.
+
 ## Features
 
 | Area | Available now |

@@ -10,6 +10,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../config/features.dart';
 import '../models/doc_kind.dart';
+import '../models/office_template.dart';
+import '../widgets/library_workspace.dart';
 import '../models/home_tabs.dart';
 import '../models/library_query.dart';
 import '../providers/theme_provider.dart';
@@ -433,11 +435,11 @@ class _LibraryScreenState extends State<LibraryScreen>
   /// Start a new, empty spreadsheet. It exists only in memory until its
   /// first save writes it to the app's documents folder (and publishes a
   /// copy to Download/DocHelper or Documents/DocHelper).
-  Future<void> _newSpreadsheet() async {
+  Future<void> _newSpreadsheet([OfficeTemplate? template]) async {
     final now = DateTime.now();
     final name = await askPdfName(
       context: context,
-      initialName: 'Sheet ${formatLibraryDate(now)}',
+      initialName: template?.label ?? 'Sheet ${formatLibraryDate(now)}',
       title: 'Name your spreadsheet',
       confirmLabel: 'Create',
       accent: DocKind.sheet.color,
@@ -453,7 +455,7 @@ class _LibraryScreenState extends State<LibraryScreen>
       if (!mounted) return;
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) => SheetEditorScreen(path: file.path, isNew: true),
+          builder: (_) => SheetEditorScreen(path: file.path, isNew: true, template: template),
         ),
       );
       if (mounted) await _refresh(prune: true);
@@ -462,11 +464,11 @@ class _LibraryScreenState extends State<LibraryScreen>
     }
   }
 
-  Future<void> _newDocument() async {
+  Future<void> _newDocument([OfficeTemplate? template]) async {
     final now = DateTime.now();
     final name = await askPdfName(
       context: context,
-      initialName: 'Document ${formatLibraryDate(now)}',
+      initialName: template?.label ?? 'Document ${formatLibraryDate(now)}',
       title: 'Name your document',
       confirmLabel: 'Create',
       accent: DocKind.word.color,
@@ -482,7 +484,7 @@ class _LibraryScreenState extends State<LibraryScreen>
       if (!mounted) return;
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) => DocumentEditorScreen(path: file.path, isNew: true),
+          builder: (_) => DocumentEditorScreen(path: file.path, isNew: true, template: template),
         ),
       );
       if (mounted) await _refresh(prune: true);
@@ -491,11 +493,11 @@ class _LibraryScreenState extends State<LibraryScreen>
     }
   }
 
-  Future<void> _newPresentation() async {
+  Future<void> _newPresentation([OfficeTemplate? template]) async {
     final now = DateTime.now();
     final name = await askPdfName(
       context: context,
-      initialName: 'Presentation ${formatLibraryDate(now)}',
+      initialName: template?.label ?? 'Presentation ${formatLibraryDate(now)}',
       title: 'Name your presentation',
       confirmLabel: 'Create',
       accent: DocKind.slides.color,
@@ -511,7 +513,7 @@ class _LibraryScreenState extends State<LibraryScreen>
       if (!mounted) return;
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) => SlideEditorScreen(path: file.path, isNew: true),
+          builder: (_) => SlideEditorScreen(path: file.path, isNew: true, template: template),
         ),
       );
       if (mounted) await _refresh(prune: true);
@@ -601,7 +603,7 @@ class _LibraryScreenState extends State<LibraryScreen>
                   style: TextStyle(color: _colors.textPrimary),
                 ),
                 subtitle: Text(
-                  'Add a PDF, Word, Excel, PowerPoint or text file',
+                  'Add documents, books and archives to Files',
                   style: TextStyle(color: _colors.textTertiary),
                 ),
                 onTap: () {
@@ -609,6 +611,13 @@ class _LibraryScreenState extends State<LibraryScreen>
                   _import();
                 },
               ),
+              if (MediaQuery.sizeOf(context).height < 550 || _isSearching)
+                LibraryShortcuts(
+                  colors: _colors,
+                  onOpen: () { Navigator.pop(ctx); _openFromDevice(); },
+                  onTemplates: () { Navigator.pop(ctx); _templates(); },
+                  onFormats: () { Navigator.pop(ctx); _formats(); },
+                ),
               const SizedBox(height: 8),
             ],
           ),
@@ -651,6 +660,97 @@ class _LibraryScreenState extends State<LibraryScreen>
     );
   }
 
+  Future<void> _templates() async {
+    final template = await Navigator.of(context).push<OfficeTemplate>(
+      MaterialPageRoute(builder: (_) => const TemplateGallery()),
+    );
+    if (!mounted || template == null) return;
+    switch (template.kind) {
+      case DocKind.word:
+        await _newDocument(template);
+      case DocKind.sheet:
+        await _newSpreadsheet(template);
+      case DocKind.slides:
+        await _newPresentation(template);
+      default:
+        break;
+    }
+  }
+
+  Future<void> _formats() async {
+    final open = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(builder: (_) => const FormatGuide()),
+    );
+    if (mounted && open == true) await _openFromDevice();
+  }
+
+  // Some providers expose only a stream. Stage it under a private, fresh
+  // directory and validate the type before adding a durable copy to Files.
+  Future<String?> _pickedDocument(PlatformFile file, {required bool open}) async {
+    Directory? staging;
+    try {
+      var path = file.path;
+      if (path == null) {
+        const limit = 512 * 1024 * 1024;
+        const tooLarge = FileSystemException('The document exceeds the 512 MB import limit.');
+        if ((file.lengthSync() ?? 0) > limit) throw tooLarge;
+        staging = await (await getTemporaryDirectory()).createTemp('picked_');
+        final ext = DocKind.extensionOf(file.name);
+        final known = DocKind.ofPath(file.name) != DocKind.other;
+        final base = sanitizeFileName(known ? DocKind.titleOf(file.name) : file.name);
+        path = '${staging.path}/$base${known ? '.$ext' : ''}';
+        var size = 0;
+        final sink = File(path).openWrite();
+        try {
+          await sink.addStream(file.readAsByteStream().map((bytes) {
+            size += bytes.length;
+            if (size > limit) throw tooLarge;
+            return bytes;
+          }));
+          await sink.flush();
+        } finally {
+          await sink.close();
+        }
+        final reported = file.lengthSync();
+        if (reported != null && reported > 0 && size != reported) {
+          throw const FileSystemException('The provider returned an incomplete file.');
+        }
+      }
+      if (open && await DocumentRouter.resolveKind(path) == null) {
+        if (mounted) await showUnsupportedFileSheet(context, path);
+        return null;
+      }
+      if (staging != null || await _shouldCopy(path)) {
+        return await _copyIntoLibrary(path);
+      }
+      return path;
+    } finally {
+      if (staging != null) {
+        try {
+          await staging.delete(recursive: true);
+        } on FileSystemException catch (e) {
+          logError('Library.removeStaging', e);
+        }
+      }
+    }
+  }
+
+  Future<void> _openFromDevice() async {
+    try {
+      // Many legacy formats have no MIME mapping in the Android picker.
+      final file = await FilePicker.pickFile(dialogTitle: 'Open file');
+      if (!mounted || file == null) return;
+      final document = await _pickedDocument(file, open: true);
+      if (document == null || !mounted) return;
+      await RecentFilesService.markOpened(document);
+      if (!mounted) return;
+      await DocumentRouter.open(context, document);
+      if (mounted) await _refresh(prune: true);
+    } catch (error) {
+      if (mounted) _snack('Could not open this file. $error');
+    }
+  }
+
   /// Bring a document in from the system file picker.
   ///
   /// On iOS this is the only way a document reaches the app at all, so the
@@ -662,15 +762,13 @@ class _LibraryScreenState extends State<LibraryScreen>
         type: FileType.custom,
         allowedExtensions: DocKind.importExtensions,
       );
-      final picked = result.map((f) => f.path).whereType<String>().toList();
-      if (picked.isEmpty) return;
-
+      if (result.isEmpty) return;
       final imported = <String>[];
-      for (final path in picked) {
-        imported.add(
-          await _shouldCopy(path) ? await _copyIntoLibrary(path) : path,
-        );
+      for (final file in result) {
+        final path = await _pickedDocument(file, open: false);
+        if (path != null) imported.add(path);
       }
+      if (imported.isEmpty) return;
       for (final path in imported) {
         await RecentFilesService.markOpened(path);
       }
@@ -948,6 +1046,11 @@ class _LibraryScreenState extends State<LibraryScreen>
                 ),
               ),
               Divider(color: _colors.divider, height: 20),
+              if (formatNote(entry.path) case final note?)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
+                  child: Text(note, style: TextStyle(color: _colors.textSecondary)),
+                ),
               _action(ctx, Icons.visibility_rounded, 'Open', () {
                 _open(entry);
               }),
@@ -1090,19 +1193,24 @@ class _LibraryScreenState extends State<LibraryScreen>
     final visible = _visible;
     return Scaffold(
       backgroundColor: _colors.background,
-      appBar: _buildAppBar(),
+      appBar: _buildAppBar(visible.length),
       body: LayoutBuilder(
         builder: (context, body) => Column(
           children: [
+            if (!_isSearching && body.maxHeight >= 340)
+              LibraryShortcuts(
+                onOpen: _openFromDevice, onTemplates: _templates,
+                onFormats: _formats, colors: _colors,
+              ),
             _buildFilterBar(),
             _buildScanIndicator(),
             if (_access == StorageAccess.appOnly && !_isScanning)
-              // At most half the tab. With the largest text on a small
+              // At most a third of the tab. With the largest text on a small
               // phone the banner is taller than that, and it scrolls
-              // within its half instead of pushing the list off the screen.
+              // within this space so the list remains visible.
               // The list below keeps the screen's primary scroll controller.
               ConstrainedBox(
-                constraints: BoxConstraints(maxHeight: body.maxHeight / 2),
+                constraints: BoxConstraints(maxHeight: body.maxHeight / 3),
                 child: SingleChildScrollView(
                   primary: false,
                   child: _buildAccessBanner(),
@@ -1129,11 +1237,12 @@ class _LibraryScreenState extends State<LibraryScreen>
     );
   }
 
-  PreferredSizeWidget _buildAppBar() {
+  PreferredSizeWidget _buildAppBar(int count) {
     return AppBar(
       backgroundColor: _colors.cardBackground,
       elevation: 0,
-      titleSpacing: _isSearching ? 8 : null,
+      centerTitle: false,
+      titleSpacing: _isSearching ? 8 : 18,
       title: _isSearching
           ? TextField(
               controller: _searchController,
@@ -1146,13 +1255,16 @@ class _LibraryScreenState extends State<LibraryScreen>
               ),
               onChanged: (value) => setState(() => _query = value),
             )
-          : Text(
-              'Files',
-              style: TextStyle(
-                color: _colors.textPrimary,
-                fontSize: 20,
-                fontWeight: FontWeight.w700,
-              ),
+          : Row(
+              children: [
+                Flexible(child: Text('Files', style: TextStyle(
+                  color: _colors.textPrimary, fontSize: 24, fontWeight: FontWeight.w800, letterSpacing: -0.6,
+                ))),
+                if (_hasScanned && MediaQuery.sizeOf(context).width >= 360) ...[
+                  const SizedBox(width: 8),
+                  Text(formatCount(count), style: TextStyle(color: _colors.textSecondary, fontSize: 13)),
+                ],
+              ],
             ),
       actions: [
         IconButton(
@@ -1310,18 +1422,32 @@ class _LibraryScreenState extends State<LibraryScreen>
 
   Widget _buildAccessBanner() {
     final isAndroid = Platform.isAndroid;
+    final wide = MediaQuery.sizeOf(context).width >= 580 &&
+        MediaQuery.textScalerOf(context).scale(14) <= 18;
+    final grant = FilledButton(
+      onPressed: _isRequestingAccess ? null : isAndroid ? _requestAccess : _import,
+      style: FilledButton.styleFrom(
+        backgroundColor: _colors.isDark ? const Color(0xffb9d2ff) : const Color(0xff244775),
+        foregroundColor: _colors.isDark ? const Color(0xff10284e) : Colors.white,
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
+          fontSize: 13, fontWeight: FontWeight.w600,
+        ),
+      ),
+      child: Text(isAndroid ? 'Allow access' : 'Import a file'),
+    );
     return Container(
       margin: const EdgeInsets.fromLTRB(12, 4, 12, 8),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: _accent.withValues(alpha: 0.09),
+        color: _colors.cardBackground,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: _accent.withValues(alpha: 0.25)),
+        border: Border.all(color: _colors.divider),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.folder_open_rounded, color: _accent, size: 19),
+          Icon(Icons.info_outline_rounded, color: _colors.textSecondary, size: 20),
           const SizedBox(width: 11),
           Expanded(
             child: Column(
@@ -1340,40 +1466,19 @@ class _LibraryScreenState extends State<LibraryScreen>
                 const SizedBox(height: 3),
                 Text(
                   isAndroid
-                      ? 'Allow all files access to find documents in '
-                            'internal storage and SD/USB drives. Android keeps '
-                            'other apps\' private folders restricted.'
-                      : 'iOS keeps each app to its own documents. Import a '
-                            'file to add it to your library.',
+                      ? 'Allow access to find documents on this device and connected drives.'
+                      : 'Import a file to keep a copy in your library.',
                   style: TextStyle(
                     color: _colors.textSecondary,
                     fontSize: 12,
                     height: 1.35,
                   ),
                 ),
-                const SizedBox(height: 8),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: 32),
-                  child: FilledButton(
-                    onPressed: _isRequestingAccess
-                        ? null
-                        : isAndroid
-                        ? _requestAccess
-                        : _import,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: _accent,
-                      padding: const EdgeInsets.symmetric(horizontal: 14),
-                      textStyle: const TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    child: Text(isAndroid ? 'Allow access' : 'Import a file'),
-                  ),
-                ),
+                if (!wide) ...[const SizedBox(height: 6), grant],
               ],
             ),
           ),
+          if (wide) ...[const SizedBox(width: 10), grant],
         ],
       ),
     );
@@ -1402,9 +1507,17 @@ class _LibraryScreenState extends State<LibraryScreen>
     // useful, on an empty library.
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.only(top: 90),
+      padding: const EdgeInsets.only(top: 36, bottom: 96),
       children: [
-        Icon(Icons.folder_open_rounded, size: 54, color: _colors.textTertiary),
+        Icon(
+          _query.isNotEmpty ? Icons.search_off_rounded : switch (_filter) {
+            LibraryFilter.starred => Icons.star_border_rounded,
+            LibraryFilter.recent => Icons.history_rounded,
+            LibraryFilter.created => Icons.edit_document,
+            LibraryFilter.all => Icons.folder_open_rounded,
+          },
+          size: 54, color: _colors.textTertiary,
+        ),
         const SizedBox(height: 14),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 40),
@@ -1614,7 +1727,7 @@ class _CoverState extends State<_Cover> {
     if (kind != DocKind.pdf) {
       return ColoredBox(
         color: kind.color.withValues(alpha: widget.colors.isDark ? 0.22 : 0.12),
-        child: Center(child: Icon(kind.icon, color: kind.color, size: 26)),
+        child: FormatCover(entry: widget.entry, dark: widget.colors.isDark),
       );
     }
     return ColoredBox(
