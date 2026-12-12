@@ -26,6 +26,7 @@ pub struct Series {
     pub kind: &'static str,
     pub secondary: bool,
     pub name: String,
+    pub editable_name: bool,
     pub color: Option<u32>,
     pub values: Vec<Option<f64>>,
     pub reference: Option<String>,
@@ -223,6 +224,7 @@ impl Chart {
                 result.series.push(Series {
                     kind,
                     secondary,
+                    editable_name: edit::can_edit_name(ser),
                     name,
                     color,
                     values: points(data, &mut result.truncated, numeric),
@@ -326,6 +328,7 @@ mod edit_tests {
             "chart.xml",
             Some("Plan & actual"),
             &[(0, 0x112233), (1, 0xff3344)],
+            &[(1, "Growth & costs".into())],
         )
         .unwrap();
         let mut again = Document::parse(&d.to_bytes()).unwrap();
@@ -337,9 +340,10 @@ mod edit_tests {
         assert!(c.series[1].secondary && !c.series[0].secondary);
         assert_eq!(c.series[1].reference.as_deref(), Some("Rates!$A$1"));
         assert_eq!(c.series[1].color, Some(0xff3344));
+        assert_eq!(c.series[1].name, "Growth & costs");
         assert!(again.root.to_xml().contains("uri=\"keep\""));
         assert_eq!(
-            edit_chart(&mut again, "chart.xml", Some("New"), &[])
+            edit_chart(&mut again, "chart.xml", Some("New"), &[], &[])
                 .unwrap()
                 .title,
             "New"
@@ -358,19 +362,34 @@ mod edit_tests {
         )
         .unwrap();
         let text = "月".repeat(128);
-        let c = edit_chart(&mut d, "c", Some(&text), &[]).unwrap();
+        let c = edit_chart(&mut d, "c", Some(&text), &[], &[]).unwrap();
         assert_eq!(c.title, text);
         assert!(!c.series[0].secondary && c.series[1].secondary);
         let xml = d.root.to_xml().replace(&text, &"月".repeat(129));
         let mut too_long = Document::parse_str(&xml).unwrap();
-        assert!(edit_chart(&mut too_long, "c", Some("overwrite"), &[]).is_err());
+        assert!(edit_chart(&mut too_long, "c", Some("overwrite"), &[], &[]).is_err());
+    }
+
+    #[test]
+    fn linked_series_cannot_be_replaced_with_literal_text() {
+        let mut d = Document::parse_str(r#"<chartSpace><chart><plotArea><lineChart>
+        <ser><tx><strRef><f>Sheet1!A1</f><strCache><pt idx="0"><v>Actual</v></pt></strCache></strRef></tx><val/></ser>
+        <ser><tx><v>Plan</v></tx><val/></ser></lineChart></plotArea></chart></chartSpace>"#).unwrap();
+        let c = Chart::parse(&d.root, "c").unwrap();
+        assert!(!c.series[0].editable_name && c.series[1].editable_name);
+        let before = d.to_bytes();
+        assert!(edit_chart(&mut d, "c", None, &[], &[(0, "Other".into())]).is_err());
+        assert_eq!(before, d.to_bytes());
+        let changed = edit_chart(&mut d, "c", None, &[], &[(1, "Expected".into())]).unwrap();
+        assert_eq!(changed.series[1].name, "Expected");
+        assert!(d.root.to_xml().contains("Sheet1!A1"));
     }
 
     #[test]
     fn linked_titles_are_never_flattened() {
         let mut d=Document::parse_str("<chartSpace><chart><title><tx><strRef><f>Sheet1!A1</f></strRef></tx></title><plotArea><lineChart><ser><val/></ser></lineChart></plotArea></chart></chartSpace>").unwrap();
         let original = d.to_bytes();
-        assert!(edit_chart(&mut d, "c", Some("Title"), &[]).is_err());
+        assert!(edit_chart(&mut d, "c", Some("Title"), &[], &[]).is_err());
         assert_eq!(original, d.to_bytes());
     }
 }

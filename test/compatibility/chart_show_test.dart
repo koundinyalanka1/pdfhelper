@@ -20,6 +20,126 @@ void main() {
   setUp(() => root = Directory.systemTemp.createTempSync('charts'));
   tearDown(() => root.deleteSync(recursive: true));
 
+  testWidgets('paragraph builds keep layout, fade bullets and reverse', (
+    tester,
+  ) async {
+    const scene = SlideScene(
+      width: 200,
+      height: 140,
+      items: [
+        SlideItem(
+          id: 3,
+          kind: SlideItemKind.shape,
+          editable: true,
+          x: 10,
+          y: 0,
+          w: 180,
+          h: 140,
+          text: SlideTextBox(
+            anchor: 'ctr',
+            paras: [
+              SlidePara(
+                runs: [SlideRun(text: 'First', size: 16, color: 0xffff0000)],
+              ),
+              SlidePara(
+                marginLeft: 28,
+                indent: -22,
+                bullet: SlideBullet('•', 0xff0000ff, '', 16),
+                runs: [SlideRun(text: 'Second', size: 16, color: 0xff00ff00)],
+              ),
+              SlidePara(
+                runs: [SlideRun(text: 'Last', size: 16, color: 0xffff0000)],
+              ),
+            ],
+          ),
+        ),
+      ],
+      effects: [
+        SlideEffect(3, 1, 'fade', false, 100, 400, paragraphs: (1, 1)),
+        SlideEffect(
+          3,
+          2,
+          'wipe',
+          true,
+          0,
+          400,
+          paragraphs: (1, 1),
+          direction: 'left',
+        ),
+      ],
+    );
+    Future<(List<int>, int, int)> ink(int? step, int elapsed) async {
+      final recorder = ui.PictureRecorder();
+      paintSlideScene(
+        Canvas(recorder),
+        scene,
+        1,
+        (_) => null,
+        step: step,
+        elapsedMs: elapsed,
+      );
+      final picture = recorder.endRecording();
+      final image = picture.toImageSync(200, 140);
+      final data = (await tester.runAsync(() => image.toByteData()))!;
+      final red = <int>[];
+      int green = 0, blue = 0;
+      for (var i = 0; i < data.lengthInBytes; i += 4) {
+        final r = data.getUint8(i),
+            g = data.getUint8(i + 1),
+            b = data.getUint8(i + 2);
+        if (r > g && r > b) red.add(i);
+        if (g > r && g > b) green += g - r;
+        if (b > r && b > g) blue += b - r;
+      }
+      image.dispose();
+      picture.dispose();
+      return (red, green, blue);
+    }
+
+    final original = await ink(null, 0);
+    final before = await ink(0, 0);
+    final half = await ink(1, 300);
+    final after = await ink(1, 500);
+    expect(original.$1, isNotEmpty);
+    expect(before.$1, original.$1);
+    expect(before.$2 + before.$3, 0);
+    expect((await ink(1, 50)).$2, 0);
+    expect(half.$2, greaterThan(0));
+    expect(half.$3, greaterThan(0));
+    expect(half.$2, lessThan(after.$2));
+    expect(half.$3, lessThan(after.$3));
+    expect(after.$2, original.$2);
+    expect((await ink(2, 400)).$2, 0);
+    expect((await ink(1, 500)).$2, original.$2);
+  });
+
+  test('PowerPoint paragraph targets reach the slide painter', () async {
+    final parts = chartDeck();
+    parts['ppt/one.xml'] = parts['ppt/one.xml']!
+        .replaceFirst(
+          '</spTree>',
+          '<sp><nvSpPr><cNvPr id="8" name="List"/><cNvSpPr/><nvPr/></nvSpPr>'
+              '<spPr><xfrm><off x="0" y="0"/><ext cx="3000000" cy="3000000"/></xfrm></spPr>'
+              '<txBody><bodyPr/><lstStyle/><p><r><t>First</t></r></p><p><r><t>Next</t></r></p></txBody></sp></spTree>',
+        )
+        .replaceFirst(
+          '</par>',
+          '<cTn presetClass="entr" nodeType="clickEffect" presetID="1"><spTgt spid="8">'
+              '<txEl><pRg st="1" end="1"/></txEl></spTgt></cTn></par>',
+        );
+    final file = File('${root.path}/steps.pptx')
+      ..writeAsBytesSync(storeZip(parts));
+    final deck = await SlideCore.open(file.path);
+    try {
+      final scene = deck.scene(0);
+      expect(scene.effects.last.target, 8);
+      expect(scene.effects.last.paragraphs, (1, 1));
+      expect(scene.steps, 3);
+    } finally {
+      deck.close();
+    }
+  }, skip: !SlideCore.isAvailable);
+
   testWidgets(
     'a motion path stays visible and reverses independently of fades',
     (tester) async {
@@ -95,6 +215,9 @@ void main() {
             'sheet': 1,
             'index': 0,
             'title': 'Plan & actual',
+            'names': [
+              [0, 'Plans <May>'],
+            ],
             'colors': [
               [0, 0x865ad0],
             ],
@@ -119,6 +242,7 @@ void main() {
         MaterialApp(home: Scaffold(body: ChartGallery(charts!))),
       );
       expect(find.text('Plan & actual'), findsOneWidget);
+      expect(charts.single['series'][0]['name'], 'Plans <May>');
       expect(charts.single['series'][0]['color'], 0x865ad0);
       await tester.tap(find.byTooltip('Show chart values'));
       await tester.pump();
@@ -157,6 +281,9 @@ void main() {
         'slide': 0,
         'shape': 7,
         'title': 'Revenue <2027>',
+        'names': [
+          [1, 'Margin rate'],
+        ],
         'colors': [
           [1, 0x2868c7],
         ],
@@ -174,6 +301,7 @@ void main() {
       final scene = again.scene(0);
       final chart = scene.items.single.chart!;
       expect(chart['title'], 'Revenue <2027>');
+      expect(chart['series'][1]['name'], 'Margin rate');
       expect(chart['series'][1]['color'], 0x2868c7);
       expect(chart['series'][1]['values'], [.25, .75]);
       final effect = scene.effects.last;

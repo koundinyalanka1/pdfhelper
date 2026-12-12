@@ -113,10 +113,13 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(find.widgetWithText(TextField, 'Chart title'), 'Household costs');
     await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Series 1 name'), 'Actual spending');
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Apply'));
     await tester.pumpAndSettle();
     expect(find.byType(AlertDialog), findsNothing);
     expect(find.text('Household costs'), findsOneWidget);
+    expect(find.text('Actual spending'), findsOneWidget);
     await tester.tap(find.byType(CloseButton));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Graph'));
@@ -132,6 +135,35 @@ void main() {
     await tester.tap(find.text('Sales'));
     await flush(tester);
     expect(find.byType(SheetGrid), findsOneWidget);
+  }, skip: !available);
+
+  testWidgets('Calc saves a separate copy with live formulas and typed dates', (tester) async {
+    final source = File('${root.path}/Shift.sxc');
+    final original = storeZip({'content.xml':
+      '<office:document-content xmlns:office="http://openoffice.org/2000/office" xmlns:table="http://openoffice.org/2000/table">'
+      '<office:body><table:table table:name="Time"><table:table-row>'
+      '<table:table-cell table:value-type="float" table:value="5"/>'
+      '<table:table-cell table:formula="oooc:=[.A1]*3"/>'
+      '<table:table-cell table:value-type="date" table:date-value="2024-02-29"/>'
+      '</table:table-row></table:table></office:body></office:document-content>'});
+    source.writeAsBytesSync(original);
+    await tester.pumpWidget(app(SheetEditorScreen(path: source.path)));
+    await until(tester, find.text('SXC'));
+    expect(find.text('SXC'), findsOneWidget);
+    await tester.tap(find.text('Save'));
+    await until(tester, find.text('XLSX'));
+    expect(find.text('XLSX'), findsOneWidget);
+    final path = '${root.path}/documents/Edited/Shift.xlsx';
+    final copy = (await tester.runAsync(() => SheetCore.open(path)))!;
+    try {
+      expect(copy.cell(0, 0, 1).text, '15');
+      expect(copy.cell(0, 0, 2).text, '2024-02-29');
+      copy.setCell(0, 0, 0, '7');
+      expect(copy.cell(0, 0, 1).text, '21');
+      expect(source.readAsBytesSync(), original);
+    } finally {
+      copy.close();
+    }
   }, skip: !available);
 
   testWidgets('Numbers can save an XLSX without editing the original', (
@@ -191,7 +223,7 @@ void main() {
       expect(source.readAsStringSync(), input);
       await tester.runAsync(() async {
         final file = root.listSync(recursive: true).whereType<File>()
-            .singleWhere((f) => f.path.endsWith('/Edited/accounts.xlsx'));
+            .singleWhere((f) => f.uri.path.endsWith('/Edited/accounts.xlsx'));
         final book = await SheetCore.open(file.path);
         expect(book.info().sheets.length, 2);
         expect(book.cell(0, 1, 1).text, 'Anne');
@@ -199,6 +231,60 @@ void main() {
       });
     }, skip: !available);
   }
+
+  testWidgets('named function suggestions, scope, edits and save', (tester) async {
+    final path = (await tester.runAsync(makeBook))!;
+    await tester.pumpWidget(app(SheetEditorScreen(path: path)));
+    await flush(tester);
+    Future<void> choose(String item) async {
+      await tester.tap(find.byTooltip('More'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Named functions'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(item));
+      await tester.pumpAndSettle();
+    }
+    await choose('New function');
+    await tester.enterText(find.byType(TextFormField).first, 'ProductTo');
+    const body = '=LAMBDA(x,IF(x<=1,1,x*ProductTo(x-1)))';
+    await tester.enterText(find.byType(TextFormField).last, body);
+    await tester.tap(find.text('Apply'));
+    await flush(tester);
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    await tester.tap(find.byType(TextField).first);
+    await tester.pump();
+    await tester.enterText(find.byType(TextField).first, '=prod');
+    await tester.pump();
+    await tester.tap(find.text('ProductTo'));
+    await tester.pump();
+    expect(formulaText(tester), '=ProductTo(');
+    await tester.enterText(find.byType(TextField).first, '=ProductTo(4)');
+    await tester.testTextInput.receiveAction(TextInputAction.newline);
+    await tester.pump();
+    await tester.tap(find.byTooltip('Cancel'));
+    await tester.pump();
+    await choose('ProductTo · Workbook');
+    await tester.enterText(find.byType(TextFormField).last, '=LAMBDA(x,x+7)');
+    await tester.tap(find.text('Apply'));
+    await flush(tester);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Undo'));
+    await flush(tester);
+    await tester.tap(find.text('Save'));
+    await flush(tester);
+    final copy = (await tester.runAsync(() => SheetCore.open(path)))!;
+    expect(copy.cell(0, 0, 0).text, '24');
+    expect(copy.info().names.single.name, 'ProductTo');
+    copy.setCell(0,0,0,'=ProductTo(5)');
+    expect(copy.cell(0,0,0).text, '120');
+    copy.close();
+    await choose('ProductTo · Workbook');
+    expect(tester.widget<TextField>(find.descendant(of:find.byType(TextFormField).last,
+      matching:find.byType(TextField))).controller!.text.toUpperCase(),body.toUpperCase());
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+  }, skip: !available);
 
   testWidgets('editing an array anchor updates the spill range and its total', (tester) async {
     final path = '${root.path}/sequence.xlsx';
@@ -515,12 +601,13 @@ void main() {
     await tester.pump();
     await tester.tap(find.byTooltip('Cancel'));
     await tester.pump();
-    expect(find.text('ODS · Edited'), findsOneWidget);
+    expect(find.text('FODS · Edited'), findsOneWidget);
 
     await tester.tap(find.text('Save'));
     await tester.pump();
     // The button shows again once the save has finished.
     await until(tester, find.text('Save'));
+    expect(find.text('ODS'), findsOneWidget);
 
     final edited = Directory('${root.path}/documents/Edited');
     final saved = File('${edited.path}/bills.ods');

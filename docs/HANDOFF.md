@@ -10,15 +10,19 @@ below are historical. Their working tree and release status have changed.
   submodules and the shared doc_opc chart code. Rebuild the native
   libraries together. The older Linux and Android runs below describe
   earlier revisions.
-- Optimized Linux runs passed 210 shared Rust tests, 117 sheet tests and
-  51 slide tests. Two manual fixture writers were ignored. The two
-  Flutter plugins passed 11 tests. The app passed 100 tests covering
+- Optimized Linux runs passed 211 shared Rust tests, 121 sheet tests and
+  52 slide tests. Two manual fixture writers were ignored. The two
+  Flutter plugins passed 11 tests. The app passed 104 tests covering
   the editors, library, chart edits, slide shows, iWork, page imports
   and seven XLSB files. Both plugins analyzed cleanly. App analysis
-  reported 117 informational notices.
-- The Linux x64 release passed 31 more desktop, backup, OCR and PDF tests.
-  Its archive matched the built bundle on extraction. All 137 bindings
-  resolved. The extracted libraries passed a repeat run of 16 Office tests.
+  reported 118 informational notices. The shared suite passed with
+  RUST_TEST_THREADS=1 after the Android builds finished. During builds
+  the XML timing test exceeded its limit and a mutation test lost its
+  /proc memory reading as the worker exited. Both limits are unchanged.
+- The Linux x64 release passed 71 tests covering desktop, backup, OCR,
+  PDF and Office editing. Some also run in the app suite. Its archive
+  matched the built bundle on extraction. All 137 bindings resolved.
+  The extracted libraries passed a repeat run of 20 Office tests.
   The Android debug APK passed signature and ZIP alignment checks. All
   137 symbols were present on each of three ABIs. The 33 ELF64 libraries
   passed the 16 KB checks. Device playback and native macOS and Windows
@@ -28,16 +32,25 @@ below are historical. Their working tree and release status have changed.
   containing the calamine XLSB fixtures for binary_sheet_test.dart.
   DOCHELPER_IWORK_SAMPLES and DOCHELPER_PAGE_SAMPLES enable the other
   local import suites. Sample documents stay outside version control.
-- XLSB and Excel 5/95 retain supported local formulas. Unsupported
-  formulas keep stored values. Test array resizing in desktop Excel
-  since it can treat saved ranges as fixed arrays. Inline LAMBDA helpers
-  work with scalar outputs. Named and recursive lambdas remain open.
-- Excel and PowerPoint support title and series colour edits on eligible
-  charts. Check mixed plots against the source, especially the right
-  axis. Simple sheet ranges refresh from cells. Other previews depend
-  on the file's cached data. Check curved motion paths, reverse steps and
-  reduced motion in Present. Paragraph animations, interactive triggers
-  and binary PPT shape animations are still unsupported.
+- XLSB and Excel 5/95 retain supported local formulas. SXC keeps basic
+  expressions, repeated relative references, dates, durations and
+  percentages. Unsupported formulas keep stored results when available.
+  Save converts these files to a separate XLSX. The editor shows the
+  source format until conversion succeeds.
+- Use More → Named functions in Excel workbooks. Workbook and sheet names
+  can define scalar LAMBDA functions, including calls from array helpers.
+  Sheet scope wins. Each evaluation permits up to 16 nested names and
+  8,192 name evaluations. Array and expression limits still apply.
+  Exceeding the name limits gives #NUM!. Verify resizing in desktop Excel
+  since it can treat saved array formulas as fixed ranges.
+- Excel and PowerPoint support title, series name and colour edits on
+  eligible charts. Linked series names are protected. Verify the right
+  axis in mixed plots. Simple sheet ranges refresh from cells. Other
+  previews rely on cached data. In Present, check explicit paragraph
+  ranges with their bullets, reverse steps, reduced motion and paths.
+  Character effects, interactive triggers and legacy PPT shape animations
+  remain unsupported. The desktop release script now includes the sheet,
+  slide and chart tests on each host when run with `--test`.
 - [Desktop build instructions](../README.md#desktop-builds) cover Linux,
   Windows and macOS. Use Python 3.9+ on each host. Run
   `python3 scripts/build_desktop.py --test --package-dir build/desktop` to build,

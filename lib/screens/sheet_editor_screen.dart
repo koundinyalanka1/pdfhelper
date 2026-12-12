@@ -21,6 +21,7 @@ import '../services/recent_files_service.dart';
 import '../utils/error_logger.dart';
 import '../utils/format_utils.dart';
 import '../widgets/desktop_shortcuts.dart';
+import '../widgets/sheet/named_function_dialog.dart';
 import '../widgets/import_details.dart';
 import '../widgets/office_chart.dart';
 import '../widgets/sheet/sheet_grid.dart';
@@ -549,7 +550,7 @@ class _SheetEditorScreenState extends State<SheetEditorScreen> {
     if (!_editing || !t.startsWith('=')) return null;
     final cursor = _formula.selection.baseOffset.clamp(0, t.length);
     final before = t.substring(0, cursor);
-    final match = RegExp(r'([A-Za-z][A-Za-z0-9.]*)$').firstMatch(before);
+    final match = RegExp(r'([A-Za-z_][A-Za-z0-9._]*)$').firstMatch(before);
     if (match == null) return null;
     final word = match.group(1)!;
     if (RegExp(r'^[A-Za-z]{1,3}[0-9]+$').hasMatch(word)) return null;
@@ -1692,8 +1693,8 @@ class _SheetEditorScreenState extends State<SheetEditorScreen> {
     final subtitle = info == null
         ? null
         : [
-            if (info.importedFrom == 'numbers' && _convertedPath == null)
-              'NUMBERS'
+            if (info.importedFrom != null && _convertedPath == null)
+              info.importedFrom!.toUpperCase()
             else
               (info.format ?? _saveFormat).code.toUpperCase(),
             if (_dirty) 'Edited',
@@ -1738,6 +1739,7 @@ class _SheetEditorScreenState extends State<SheetEditorScreen> {
           onSelected: (value) => switch (value) {
             'find' => setState(() => _findOpen = !_findOpen),
             'goto' => _goTo(),
+            'functions' => _namedFunctions(),
             'details' => _showImportDetails(),
             'package' => _browsePackage(),
             'share' => _share(),
@@ -1758,6 +1760,8 @@ class _SheetEditorScreenState extends State<SheetEditorScreen> {
               const PopupMenuItem(value: 'package', child: Text('Browse original package')),
             const PopupMenuItem(value: 'find', child: Text('Find and replace')),
             const PopupMenuItem(value: 'goto', child: Text('Go to cell')),
+            if (_saveFormat == SheetFormat.xlsx || _saveFormat == SheetFormat.xlsm)
+              PopupMenuItem(value: 'functions', enabled: !_busy && !_saving, child: const Text('Named functions')),
             const PopupMenuItem(value: 'share', child: Text('Share')),
             const PopupMenuItem(value: 'sharePdf', child: Text('Share as PDF')),
             const PopupMenuItem(value: 'shareCsv', child: Text('Share this sheet as CSV')),
@@ -1986,9 +1990,35 @@ class _SheetEditorScreenState extends State<SheetEditorScreen> {
     setState(() {});
   }
 
+  Iterable<SheetName> get _namedLambdas => (_info?.names ?? const <SheetName>[])
+      .where((n) => (n.sheet == null || n.sheet == _sheet) && isNamedFunction(n));
+
+  Future<void> _namedFunctions() async {
+    _commit(move: false);
+    final info = _info;
+    if (info == null || _busy || _saving) return;
+    final names = _namedLambdas.toList();
+    final id = await _menu<int>('Named functions', [
+      (-1, Icons.add, 'New function'),
+      for (final (i, name) in names.indexed)
+        (i, Icons.functions, '${name.name} · ${name.sheet == null ? "Workbook" : info.sheets[_sheet].name}'),
+    ]);
+    if (!mounted || id == null) return;
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => NamedFunctionDialog(
+        book: info, sheet: _sheet, existing: id < 0 ? null : names[id], save: _applyAsync,
+      ),
+    );
+  }
+
   Widget _buildFunctionHints() {
     final typed = _typedFunction!.toUpperCase();
-    final matches = _functions.where((f) => f.startsWith(typed)).take(30).toList();
+    final matches = {
+      for (final n in _namedLambdas) n.name,
+      ..._functions,
+    }.where((f) => f.toUpperCase().startsWith(typed)).take(30).toList();
     if (matches.isEmpty) return const SizedBox.shrink();
     return Container(
       height: 44,

@@ -101,6 +101,47 @@ fn set_title(chart: &mut Element, text: &str, strict: bool) -> Result<(), &'stat
     Ok(())
 }
 
+pub(super) fn can_edit_name(ser: &Element) -> bool {
+    let Some(tx) = child(ser, "tx") else {
+        return true;
+    };
+    tx.elements().count() == 1
+        && child(tx, "v")
+            .is_some_and(|v| v.elements().next().is_none() && v.text().chars().count() <= 96)
+}
+
+fn set_name(ser: &mut Element, name: &str) -> Result<(), &'static str> {
+    if name.trim().is_empty()
+        || name.chars().count() > 96
+        || name
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '\u{fffe}' | '\u{ffff}'))
+    {
+        return Err("Use one line of 1 to 96 characters for a series name.");
+    }
+    if !can_edit_name(ser) {
+        return Err("This series uses a linked or complex name.");
+    }
+    if let Some(tx) = find_mut(ser, "tx") {
+        find_mut(tx, "v").ok_or("Missing name.")?.set_text(name);
+    } else {
+        let mut tx = named(ser, "tx");
+        let mut value = named(ser, "v");
+        value.set_text(name);
+        tx.push(value);
+        let pos = ser
+            .children
+            .iter()
+            .position(|n| {
+                n.as_element()
+                    .is_some_and(|e| !matches!(e.local(), "idx" | "order"))
+            })
+            .unwrap_or(ser.children.len());
+        ser.children.insert(pos, Node::Element(tx));
+    }
+    Ok(())
+}
+
 fn set_color(ser: &mut Element, kind: &str, rgb: u32, strict: bool) -> Result<(), &'static str> {
     if rgb > 0xffffff || matches!(kind, "pie" | "doughnut" | "scatter") {
         return Err("This chart uses individual point colours.");
@@ -176,8 +217,12 @@ pub fn edit_chart(
     part: &str,
     title: Option<&str>,
     colors: &[(usize, u32)],
+    names: &[(usize, String)],
 ) -> Result<Chart, &'static str> {
-    if colors.len() > SERIES || (title.is_none() && colors.is_empty()) {
+    if colors.len() > SERIES
+        || names.len() > SERIES
+        || (title.is_none() && colors.is_empty() && names.is_empty())
+    {
         return Err("Invalid chart changes.");
     }
     let original = Chart::parse(&doc.root, part).ok_or("Unsupported chart.")?;
@@ -194,18 +239,28 @@ pub fn edit_chart(
         set_title(chart, text, strict)?;
     }
     let area = find_mut(chart, "plotArea").ok_or("Missing plot area.")?;
+    fn series_at(area: &mut Element, index: usize) -> Option<&mut Element> {
+        area.elements_mut()
+            .filter(|p| plot_kind(p).is_some())
+            .flat_map(|p| p.elements_mut().filter(|e| e.local() == "ser"))
+            .nth(index)
+    }
+    for (index, name) in names {
+        if *index >= original.series.len() {
+            return Err("Unknown chart series.");
+        }
+        set_name(
+            series_at(area, *index).ok_or("Missing chart series.")?,
+            name,
+        )?;
+    }
     for &(index, rgb) in colors {
         let kind = original
             .series
             .get(index)
             .ok_or("Unknown chart series.")?
             .kind;
-        let ser = area
-            .elements_mut()
-            .filter(|p| plot_kind(p).is_some())
-            .flat_map(|p| p.elements_mut().filter(|e| e.local() == "ser"))
-            .nth(index)
-            .ok_or("Missing chart series.")?;
+        let ser = series_at(area, index).ok_or("Missing chart series.")?;
         set_color(ser, kind, rgb, strict)?;
     }
     Chart::parse(&doc.root, part).ok_or("Invalid chart.")

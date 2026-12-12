@@ -22,6 +22,9 @@ class DesktopPackagingTest(unittest.TestCase):
         options = run.call_args.kwargs
         self.assertEqual(cmd[:2], ["flutter", "test"])
         self.assertTrue(options["check"])
+        for suite in ("screens/sheet_editor_screen", "screens/slide_editor_screen",
+                      "compatibility/chart_show"):
+            self.assertIn(f"test/{suite}_test.dart", cmd)
         self.assertEqual(options["env"]["DOCHELPER_TEST_BUNDLE"], "1")
         for engine, path in paths.items():
             self.assertEqual(options["env"][engine.upper() + "_CORE_LIB_PATH"], str(path))

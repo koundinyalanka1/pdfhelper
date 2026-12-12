@@ -87,7 +87,10 @@ def test_bundle(libraries):
         [flutter_command(), 'test', '--no-pub', '--reporter', 'expanded',
          '--concurrency=2', 'test/screens/desktop_home_test.dart',
          'test/screens/backups_screen_test.dart', 'test/screens/pdf_viewer_ocr_test.dart',
-         'test/services/pdf_workflow_native_test.dart'],
+         'test/services/pdf_workflow_native_test.dart',
+         'test/screens/sheet_editor_screen_test.dart',
+         'test/screens/slide_editor_screen_test.dart',
+         'test/compatibility/chart_show_test.dart'],
         cwd=ROOT, env=env, check=True,
     )
 
@@ -119,7 +122,7 @@ def main():
     parser.add_argument('--package-dir', type=Path, metavar='DIR',
                         help='Archive the verified bundle and print its SHA-256')
     parser.add_argument('--test', action='store_true',
-                        help='Run desktop, backup and PDF tests against the bundled libraries')
+                        help='Run desktop, Office, backup and PDF tests against the bundled libraries')
     args = parser.parse_args()
     target = {'darwin': 'macos', 'win32': 'windows', 'linux': 'linux'}.get(sys.platform)
     arch = {'x86_64': 'x64', 'amd64': 'x64', 'arm64': 'arm64',

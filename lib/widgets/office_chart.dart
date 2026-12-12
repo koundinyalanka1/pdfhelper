@@ -407,6 +407,7 @@ class OfficeChart extends CustomPainter {
 class OfficeSeries {
   OfficeSeries(Map<String, dynamic> j)
     : name = j['name'] as String,
+      editableName = j['editableName'] == true,
       kind = j['kind'] as String?,
       secondary = j['secondary'] == true,
       color = j['color'] == null
@@ -415,6 +416,7 @@ class OfficeSeries {
       x = [for (final v in j['x'] as List) (v as num?)?.toDouble()],
       values = [for (final v in j['values'] as List) (v as num?)?.toDouble()];
   final String name;
+  final bool editableName;
   final String? kind;
   final bool secondary;
   int get axis => secondary ? 1 : 0;
@@ -592,7 +594,9 @@ bool _colorEditable(String? kind) =>
     const {'line', 'area', 'column', 'bar'}.contains(kind);
 bool canEditChart(Map<String, dynamic> chart) =>
     chart['editableTitle'] == true ||
-    (chart['series'] as List).any((s) => _colorEditable(s['kind'] as String?));
+    (chart['series'] as List).any(
+      (s) => s['editableName'] == true || _colorEditable(s['kind'] as String?),
+    );
 
 Future<Map<String, Object?>?> showChartEditor(
   BuildContext context,
@@ -613,6 +617,7 @@ class _ChartEditorState extends State<_ChartEditor> {
   late final original = OfficeChart(widget.chart);
   late final title = TextEditingController(text: original.title);
   final colors = <int, int>{};
+  final labels = <int, String>{};
   static const names = [
     'Blue',
     'Orange',
@@ -647,10 +652,14 @@ class _ChartEditorState extends State<_ChartEditor> {
           <String, dynamic>{
             ...s,
             if (colors.containsKey(i)) 'color': colors[i],
+            if (labels.containsKey(i)) 'name': labels[i],
           },
       ],
     });
     final changed = title.text != original.title;
+    final valid = labels.values.every(
+      (text) => text.trim().isNotEmpty && text.runes.length <= 96,
+    );
     return AlertDialog(
       title: const Text('Edit chart'),
       scrollable: true,
@@ -675,30 +684,52 @@ class _ChartEditorState extends State<_ChartEditor> {
             else
               const Text('The title is linked or uses special formatting.'),
             for (final (i, s) in original.series.indexed)
-              if (_colorEditable(s.kind)) ...[
+              if (s.editableName || _colorEditable(s.kind)) ...[
                 const SizedBox(height: 10),
+                if (s.editableName)
+                  TextFormField(
+                    key: ValueKey(i),
+                    initialValue: s.name,
+                    maxLength: 96,
+                    decoration: InputDecoration(
+                      labelText: 'Series ${i + 1} name',
+                      hintText: original.name(i),
+                      errorText: labels[i]?.trim().isEmpty == true
+                          ? 'Enter a series name.'
+                          : null,
+                      border: const OutlineInputBorder(),
+                    ),
+                    onChanged: (value) => setState(() {
+                      if (value == s.name) {
+                        labels.remove(i);
+                      } else {
+                        labels[i] = value;
+                      }
+                    }),
+                  ),
                 Text(
-                  '${original.name(i)} · ${s.kind}${s.secondary ? " · right axis" : ""}',
+                  '${preview.name(i)} · ${s.kind}${s.secondary ? " · right axis" : ""}',
                   style: Theme.of(context).textTheme.titleSmall,
                 ),
-                Wrap(
-                  children: [
-                    for (final (j, color) in OfficeChart.palette.indexed)
-                      IconButton(
-                        tooltip: '${original.name(i)} · ${names[j]}',
-                        isSelected: preview._color(i) == color,
-                        icon: Icon(Icons.circle, color: color),
-                        selectedIcon: Icon(Icons.check_circle, color: color),
-                        onPressed: () => setState(() {
-                          if (original._color(i) == color) {
-                            colors.remove(i);
-                          } else {
-                            colors[i] = color.toARGB32() & 0xffffff;
-                          }
-                        }),
-                      ),
-                  ],
-                ),
+                if (_colorEditable(s.kind))
+                  Wrap(
+                    children: [
+                      for (final (j, color) in OfficeChart.palette.indexed)
+                        IconButton(
+                          tooltip: '${original.name(i)} · ${names[j]}',
+                          isSelected: preview._color(i) == color,
+                          icon: Icon(Icons.circle, color: color),
+                          selectedIcon: Icon(Icons.check_circle, color: color),
+                          onPressed: () => setState(() {
+                            if (original._color(i) == color) {
+                              colors.remove(i);
+                            } else {
+                              colors[i] = color.toARGB32() & 0xffffff;
+                            }
+                          }),
+                        ),
+                    ],
+                  ),
               ],
           ],
         ),
@@ -709,9 +740,15 @@ class _ChartEditorState extends State<_ChartEditor> {
           child: const Text('Cancel'),
         ),
         FilledButton(
-          onPressed: changed || colors.isNotEmpty
+          onPressed:
+              valid && (changed || colors.isNotEmpty || labels.isNotEmpty)
               ? () => Navigator.pop(context, <String, Object?>{
                   if (changed) 'title': title.text,
+                  if (labels.isNotEmpty)
+                    'names': [
+                      for (final entry in labels.entries)
+                        [entry.key, entry.value],
+                    ],
                   'colors': [
                     for (final entry in colors.entries)
                       [entry.key, entry.value],

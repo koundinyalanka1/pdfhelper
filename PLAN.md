@@ -1562,6 +1562,12 @@ match:
   and PowerPoint, and straight and curved paths in the PPTX slide show.
   See the hand-off for format limits and native checks.
 
+- **2026-12-12.** Added named Excel functions with bounded recursion,
+  workbook and sheet scope, and formula suggestions. Undo and redo
+  recalculate dependent cells. Added SXC formula and date conversion,
+  series name editing and paragraph builds in PowerPoint. See the
+  hand-off for the test runs and remaining limitations.
+
 ## Next steps (for the next session)
 
 Build and validate on macOS 14+ and Windows using the desktop checklist in

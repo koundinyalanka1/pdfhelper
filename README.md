@@ -44,7 +44,8 @@ Each presentation has four slides and speaker notes.
 | Excel 5/95 (XLS) | Save an XLSX copy with supported local formulas, number formats and row and column sizes. Other formulas keep their stored results, which can be stale. Charts and some styling are omitted. |
 | Excel Binary Workbook (XLSB) | Save an XLSX copy with supported local formulas, number formats and row and column sizes. Other formulas use their last stored results and will not update. Charts and macros are omitted. |
 | PowerPoint 97–2003 (PPT) | Convert to PPTX with slide visibility and supported transitions. Check the layout. Legacy shape animations and sounds are omitted. |
-| Early Excel worksheets (BIFF2–4), OpenOffice Calc (SXC), Lotus 1-2-3 (WKS and WK1), dBASE (DBF), SYLK (SLK and SYLK) and DIF | Import stored cell values and save an XLSX copy. Cached results can be stale. Dates may be serial numbers. Formula definitions, formatting, charts and database memo files are omitted. |
+| OpenOffice Calc (SXC) | Save an XLSX copy with supported local formulas, dates, durations and percentages. Other formulas keep their cached results where available. Links, charts and some styles are omitted. |
+| Early Excel worksheets (BIFF2–4), Lotus 1-2-3 (WKS and WK1), dBASE (DBF), SYLK (SLK and SYLK) and DIF | Import stored cell values and save an XLSX copy. Cached results can be stale. Dates may be serial numbers. Formula definitions, formatting, charts and database memo files are omitted. |
 | Draw (ODG, OTG, FODG) and early OpenOffice Impress and Draw (SXI, STI, SXD, STD) | Open drawings and slides in Slides and save a new ODP. Some styles, embedded objects and effects can change. |
 | Visio drawings and templates (VSDX, VSDM, VSTX, VSTM) | Import basic geometry, labels and single-shape masters as slides. The ODP copy may omit symbols, connectors, layers and custom styles. Visio macros are excluded. |
 | XPS and OpenXPS (XPS, OXPS) | Import Unicode text, simple paths and some embedded PNG and JPEG images in reading order. The ODP copy uses a single page size. Check custom fonts, clipping and pictures before relying on the result. |
@@ -70,7 +71,14 @@ For example, put `=MAP(SEQUENCE(3),LAMBDA(x,x*x))` in A1. The results
 are 1, 4 and 9. In B1, enter `=SUM(A1#)` to total the range. Changing
 the 3 to a 4 in A1 updates the total from 14 to 30. You can also use
 inline `LAMBDA` with `REDUCE`, `SCAN`, `BYROW`, `BYCOL` and `MAKEARRAY`.
-Named and recursive lambdas are unsupported.
+
+In an Excel workbook, choose **More → Named functions → New function**.
+Name it `ProductTo`, enter `=LAMBDA(x,IF(x<=1,1,x*ProductTo(x-1)))` and
+choose **Apply**. Enter `=ProductTo(4)` in a cell to get 24, or use
+`=MAP(SEQUENCE(4),ProductTo)` to get 1, 2, 6 and 24. Functions are available
+throughout the workbook unless you switch on **Only on** for the active
+sheet. Select an existing function to edit it. Excessive recursion returns
+`#NUM!`. Deeply nested calculations may reach the expression limit sooner.
 
 In an Excel workbook, open a chart tab or choose **View charts** on the
 sheet toolbar. **Show chart values** displays the data in a table. Simple
@@ -82,17 +90,20 @@ can use two value scales. Series on the right axis are marked **(R)**.
 Stacked combinations, custom styling and 3D effects can be missing.
 
 Choose **Edit chart** in the chart gallery or select a PowerPoint chart
-on a slide and choose **Edit chart**. Preview a new title or series
-colour, choose **Apply**, then save. Linked and complex titles are
-protected. You can change series colours on line, bar, column and area
-plots with simple fills. Chart types and source ranges stay unchanged.
+on a slide and choose **Edit chart**. Preview a new title, series name
+or colour, choose **Apply**, then save. Linked and complex titles and
+series names stay protected. You can change series colours on line, bar,
+column and area plots with simple fills. Chart types and source ranges
+stay unchanged.
 
 In **Present**, tap, swipe, or use the arrow keys to move through builds
-and slides. Escape ends the show. PowerPoint supports whole-shape appear,
-fade, wipe and fly entrances and exits, plus fade, push, cover and wipe
-transitions. It follows simple straight and curved motion paths on
-PPTX slides. Reduced motion keeps the steps and skips the movement.
-Directions and timing can differ. Paragraph builds, media and
+and slides. Escape ends the show. PPTX supports appear, fade, wipe and
+fly entrances and exits on whole shapes and explicit paragraph ranges.
+Bullets appear with their text and hidden paragraphs retain their space.
+The show follows simple straight and curved motion paths. Slide
+transitions include fade, push, cover and wipe. Reduced motion keeps
+the steps and skips the movement.
+Directions and timing can differ. Character effects, media and
 interactive triggers are outside this playback subset. Slide PDF
 exports are static and include supported chart previews.
 
@@ -205,7 +216,8 @@ python3 scripts/build_desktop.py --test --package-dir build/desktop
 
 The script runs Flutter and checks every Dart binding against the six packaged
 native libraries before archiving. With `--test`, Flutter loads those same
-libraries and checks editing, draft recovery, backups, PDF tools and OCR.
+libraries and checks sheet and slide editing, chart and paragraph playback,
+draft recovery, backups, PDF tools and OCR.
 The tests use a simulated file chooser. Check the native Open and Save
 dialogs separately on each host. The script prints the archive's SHA-256.
 Use `--check-only PATH --test` with a trusted local release directory to

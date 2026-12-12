@@ -429,10 +429,17 @@ const _formats = [
   ),
   _FormatGroup(
     DocKind.sheet,
-    'Excel Binary Workbook and OpenOffice Calc',
-    'xlsb sxc',
-    'Save an XLSX copy. XLSB keeps supported local formulas, number formats and row and column sizes. '
-        'Other formulas and SXC cells use stored values. Macros and charts are omitted.',
+    'Excel Binary Workbook',
+    'xlsb',
+    'Save an XLSX copy with supported local formulas, number formats and row and column sizes. '
+        'Other formulas use stored values. Macros and charts are omitted.',
+  ),
+  _FormatGroup(
+    DocKind.sheet,
+    'OpenOffice Calc',
+    'sxc',
+    'Save an XLSX copy with basic local formulas, dates, durations and percentages. '
+        'Other formulas use stored results when available. Charts and original styles may be missing.',
   ),
   _FormatGroup(
     DocKind.sheet,

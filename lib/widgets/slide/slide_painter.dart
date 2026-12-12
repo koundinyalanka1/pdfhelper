@@ -185,59 +185,84 @@ void paintSlideScene(
       paintSlideItem(canvas, item, s, images, prompts: prompts);
       continue;
     }
-    // Movement and visibility run independently, including when a fade
-    // shares a click with a motion path. Replaying from the step also
-    // restores the previous position when the presenter goes backwards.
-    SlideEffect? current;
-    bool? initiallyVisible;
-    var movement = Offset.zero;
-    double progress(SlideEffect e) => e.step < step || e.duration == 0
-        ? 1.0
-        : ((elapsedMs - e.delay) / e.duration).clamp(0.0, 1.0);
-    for (final effect in scene.effects) {
-      if (effect.target != item.id) continue;
-      if (effect.kind != 'motion') initiallyVisible ??= effect.exit;
-      if (effect.step > step || (effect.step == step && effect.delay > elapsedMs)) continue;
-      if (effect.kind == 'motion') {
-        movement += motionOffset(effect, bounds.size, progress(effect));
-      } else {
-        current = effect;
-      }
-    }
-    if (current == null && initiallyVisible == false) continue;
-    final t = current == null ? 1.0 : progress(current);
-    final amount = current?.exit == true ? 1.0 - t : t;
-    if (amount <= 0) continue;
-    canvas.save();
-    canvas.translate(movement.dx, movement.dy);
-    if (amount < 1) {
-      switch (current?.kind) {
-        case 'fly':
-          final offset = switch (current?.direction) {
-            'left' => Offset(-(item.x + item.w) * s, 0),
-            'right' => Offset(bounds.width - item.x * s, 0),
-            'up' => Offset(0, -(item.y + item.h) * s),
-            _ => Offset(0, bounds.height - item.y * s),
-          };
-          canvas.translate(offset.dx * (1 - amount), offset.dy * (1 - amount));
-        case 'wipe':
-          final direction = current?.direction;
-          final vertical = direction == 'up' || direction == 'down';
-          final reverse = (direction == 'left' || direction == 'up') != (current?.exit == true);
-          canvas.clipRect(Rect.fromLTWH(
-            (item.x + (!vertical && reverse ? item.w * (1 - amount) : 0)) * s,
-            (item.y + (vertical && reverse ? item.h * (1 - amount) : 0)) * s,
-            item.w * s * (vertical ? 1 : amount),
-            item.h * s * (vertical ? amount : 1),
-          ));
-        case 'fade':
-          canvas.saveLayer(bounds, Paint()..color = Colors.white.withValues(alpha: amount));
-      }
-    }
-    paintSlideItem(canvas, item, s, images, prompts: prompts);
-    if (amount < 1 && current?.kind == 'fade') canvas.restore();
-    canvas.restore();
+    final effects = scene.effects.where((e) => e.target == item.id).toList();
+    final paragraphs = effects.where((e) => e.paragraphs != null).toList();
+    final frame = Rect.fromLTWH(item.x * s, item.y * s, item.w * s, item.h * s);
+    _paintBuild(canvas, bounds, frame, effects.where((e) => e.paragraphs == null), step, elapsedMs, () {
+      paintSlideItem(
+        canvas, item, s, images, prompts: prompts,
+        paintParagraph: paragraphs.isEmpty ? null : (index, line, draw) {
+          final actions = paragraphs.where((e) {
+            final range = e.paragraphs!;
+            return range.$1 <= index && index <= range.$2;
+          });
+          _paintBuild(canvas, bounds.shift(-frame.topLeft), line, actions, step, elapsedMs, draw);
+        },
+      );
+    });
   }
+  canvas.restore();
+}
+
+typedef ParagraphPainter = void Function(int index, Rect line, VoidCallback draw);
+
+/// Recompute from the selected step so stepping back restores the same
+/// frame. A motion path and a visibility effect can run simultaneously.
+void _paintBuild(
+  Canvas canvas, Rect bounds, Rect frame, Iterable<SlideEffect> effects,
+  int step, int elapsedMs, VoidCallback draw,
+) {
+  SlideEffect? current;
+  bool? initiallyVisible;
+  var movement = Offset.zero;
+  double progress(SlideEffect e) => e.step < step || e.duration == 0
+      ? 1.0
+      : ((elapsedMs - e.delay) / e.duration).clamp(0.0, 1.0);
+  for (final effect in effects) {
+    if (effect.kind != 'motion') initiallyVisible ??= effect.exit;
+    if (effect.step > step || (effect.step == step && effect.delay > elapsedMs)) continue;
+    if (effect.kind == 'motion') {
+      movement += motionOffset(effect, bounds.size, progress(effect));
+    } else {
+      current = effect;
+    }
+  }
+  if (current == null && initiallyVisible == false) return;
+  final t = current == null ? 1.0 : progress(current);
+  final amount = current?.exit == true ? 1.0 - t : t;
+  if (amount <= 0) return;
+  if (amount == 1 && movement == Offset.zero) {
+    draw();
+    return;
+  }
+  canvas.save();
+  canvas.translate(movement.dx, movement.dy);
+  if (amount < 1) {
+    switch (current?.kind) {
+      case 'fly':
+        final offset = switch (current?.direction) {
+          'left' => Offset(bounds.left - frame.right, 0),
+          'right' => Offset(bounds.right - frame.left, 0),
+          'up' => Offset(0, bounds.top - frame.bottom),
+          _ => Offset(0, bounds.bottom - frame.top),
+        };
+        canvas.translate(offset.dx * (1 - amount), offset.dy * (1 - amount));
+      case 'wipe':
+        final direction = current?.direction;
+        final vertical = direction == 'up' || direction == 'down';
+        final reverse = (direction == 'left' || direction == 'up') != (current?.exit == true);
+        canvas.clipRect(Rect.fromLTWH(
+          frame.left + (!vertical && reverse ? frame.width * (1 - amount) : 0),
+          frame.top + (vertical && reverse ? frame.height * (1 - amount) : 0),
+          frame.width * (vertical ? 1 : amount),
+          frame.height * (vertical ? amount : 1),
+        ));
+      case 'fade':
+        canvas.saveLayer(frame.inflate(8), Paint()..color = Colors.white.withValues(alpha: amount));
+    }
+  }
+  draw();
+  if (amount < 1 && current?.kind == 'fade') canvas.restore();
   canvas.restore();
 }
 
@@ -248,6 +273,7 @@ void paintSlideItem(
   double s,
   SlideImageLookup images, {
   bool prompts = false,
+  ParagraphPainter? paintParagraph,
 }) {
   final w = it.w * s;
   final h = it.h * s;
@@ -293,7 +319,7 @@ void paintSlideItem(
     if (it.flipV) canvas.rotate(math.pi);
     canvas.translate(-w / 2, -h / 2);
     final showPrompt = prompts && it.placeholder != null;
-    paintSlideText(canvas, text, box, s, prompt: showPrompt);
+    paintSlideText(canvas, text, box, s, prompt: showPrompt, paintParagraph: paintParagraph);
     if (showPrompt && text.isEmpty) _dashedRect(canvas, box);
     canvas.restore();
   }
@@ -690,16 +716,26 @@ class SlideTextLayout {
   final List<_LaidPara> _paras;
   final double height;
 
-  void paint(Canvas canvas, Offset origin) {
-    for (final p in _paras) {
-      p.painter.paint(canvas, origin + Offset(p.left, p.top));
+  void paint(Canvas canvas, Offset origin, {ParagraphPainter? paintParagraph}) {
+    // Lay out the full box once. Hidden paragraphs keep their space, and
+    // each bullet shares the same timing and clipping as its text.
+    for (final (index, p) in _paras.indexed) {
       final b = p.bullet;
-      if (b != null) {
-        final base = p.painter.computeDistanceToActualBaseline(
-          TextBaseline.alphabetic,
-        );
-        final bb = b.computeDistanceToActualBaseline(TextBaseline.alphabetic);
-        b.paint(canvas, origin + Offset(p.bulletLeft, p.top + base - bb));
+      void draw() {
+        p.painter.paint(canvas, origin + Offset(p.left, p.top));
+        if (b != null) {
+          final base = p.painter.computeDistanceToActualBaseline(TextBaseline.alphabetic);
+          final bb = b.computeDistanceToActualBaseline(TextBaseline.alphabetic);
+          b.paint(canvas, origin + Offset(p.bulletLeft, p.top + base - bb));
+        }
+      }
+      if (paintParagraph == null) {
+        draw();
+      } else {
+        final left = b == null ? p.left : math.min(p.left, p.bulletLeft);
+        final frame = Rect.fromLTWH(origin.dx + left, origin.dy + p.top,
+            p.painter.width + p.left - left, p.painter.height);
+        paintParagraph(index, frame, draw);
       }
     }
   }
@@ -854,6 +890,7 @@ void paintSlideText(
   Rect rect,
   double s, {
   bool prompt = false,
+  ParagraphPainter? paintParagraph,
 }) {
   if (box.paras.isEmpty) return;
   if (box.isEmpty && !prompt) return;
@@ -880,6 +917,6 @@ void paintSlideText(
     'b' => r.bottom - laid.height,
     _ => r.top,
   };
-  laid.paint(canvas, Offset(r.left, top));
+  laid.paint(canvas, Offset(r.left, top), paintParagraph: paintParagraph);
   canvas.restore();
 }
