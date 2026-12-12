@@ -105,6 +105,35 @@ void main() {
     expect(find.text('Could not open missing.xlsx'), findsOneWidget);
   }, skip: !available);
 
+  for (final ext in ['csv', 'tsv']) {
+    testWidgets('adding a sheet preserves the original $ext and switches to XLSX', (tester) async {
+      final source = File('${root.path}/accounts.$ext');
+      final input = 'id,name\n1,Anne\n'.replaceAll(',', ext == 'csv' ? ',' : '\t');
+      source.writeAsStringSync(input);
+      await tester.pumpWidget(app(SheetEditorScreen(path: source.path)));
+      await until(tester, find.byTooltip('Add sheet'));
+      for (final choice in ['Cancel', 'Create copy']) {
+        await tester.tap(find.byTooltip('Add sheet'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(choice));
+        await flush(tester);
+        expect(source.readAsStringSync(), input);
+      }
+      await until(tester, find.text('XLSX · Edited'));
+      await tester.tap(find.text('Save'));
+      await flush(tester);
+      expect(source.readAsStringSync(), input);
+      await tester.runAsync(() async {
+        final file = root.listSync(recursive: true).whereType<File>()
+            .singleWhere((f) => f.path.endsWith('/Edited/accounts.xlsx'));
+        final book = await SheetCore.open(file.path);
+        expect(book.info().sheets.length, 2);
+        expect(book.cell(0, 1, 1).text, 'Anne');
+        book.close();
+      });
+    }, skip: !available);
+  }
+
   testWidgets('types into a cell, recalculates and saves', (tester) async {
     late String path;
     await tester.runAsync(() async => path = await makeBook());

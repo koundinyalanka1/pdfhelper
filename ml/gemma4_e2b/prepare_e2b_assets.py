@@ -104,6 +104,7 @@ DOC_TOOLS: list[dict] = [
                 "properties": {
                     "path": {"type": "string", "description": "Absolute path to the document."},
                     "max_chars": {"type": "integer", "description": "Maximum characters to return (default 6000)."},
+                    "cursor": {"type": "string", "description": "Pass next_cursor from a previous read with the same path, sheet and range."},
                     "page_range": {"type": "string", "description": "Optional 1-based page/slide range, e.g. '1-3' or '2'."},
                     "sheet_name": {"type": "string", "description": "Optional worksheet name for spreadsheets."},
                 },
@@ -195,7 +196,8 @@ DOC_TOOLS: list[dict] = [
                         ],
                     },
                     "path": {"type": "string"},
-                    "sheet_index": {"type": "integer"},
+                    "sheet_index": {"type": "integer", "description": "Zero-based. Required for edits to an existing sheet in a multi-sheet workbook."},
+                    "as_xlsx": {"type": "boolean", "description": "Save edits to CSV or TSV as a new Excel workbook, preserving Unicode."},
                     "cells": {
                         "type": "array",
                         "items": {

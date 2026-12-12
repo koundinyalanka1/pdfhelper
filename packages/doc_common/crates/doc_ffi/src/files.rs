@@ -67,7 +67,7 @@ pub fn read_file(path: &str, max_bytes: u64) -> Result<Vec<u8>, FfiError> {
 }
 
 /// Choose the folder that [`save_verified`] keeps the previous version of
-/// each saved file in: one per file name, the newest replacing the one
+/// each saved file in: one per canonical path, the newest replacing the one
 /// before. An empty `dir` turns backups off (the default). The folder is
 /// made when the first backup is. It must be one that only backups use:
 /// the oldest files in it are removed to keep it under
@@ -115,8 +115,8 @@ pub fn write_file_atomically(path: &str, bytes: &[u8]) -> Result<(), FfiError> {
 /// 4. rename the new file over `path` and flush the folder.
 ///
 /// When a step before the rename fails, the temporary file is removed and
-/// the file at `path` is left exactly as it was. A backup that cannot be
-/// made does not stop the save.
+/// the file at `path` is left exactly as it was. If a configured backup fails, refuse to
+/// overwrite the original and explain why.
 pub fn save_verified(
     path: &str,
     bytes: &[u8],
@@ -201,7 +201,10 @@ where
     }
 
     if let Some(backups) = backups {
-        let _ = back_up(&target, name, &backups);
+        back_up(&target, &backups).map_err(|e| FfiError::new(
+            codes::IO,
+            format!("Could not back up the previous version ({e}). The original is unchanged. Try saving a copy."),
+        ))?;
     }
     fs::rename(&temp.path, &target).map_err(io_error)?;
     temp.keep = true;
@@ -232,20 +235,37 @@ fn reads_back_as(path: &Path, bytes: &[u8]) -> io::Result<bool> {
     }
 }
 
-/// Copy `original` into the backup folder as `name`, replacing the backup
-/// of the same name, then trim the folder to its cap.
-fn back_up(original: &Path, name: &OsStr, backups: &Backups) -> io::Result<()> {
-    let meta = fs::metadata(original)?;
+/// Prefix the display name with a stable source id and a short folder
+/// label. Older unprefixed backups remain readable and are never reused.
+/// Keep the extension even when the original name fills a directory entry.
+fn backup_name(source: &Path) -> String {
+    use sha2::{Digest, Sha256};
+    let digest = format!("{:x}", Sha256::digest(source.as_os_str().as_encoded_bytes()));
+    let mut folder = source.parent().and_then(Path::file_name)
+        .unwrap_or_default().to_string_lossy().replace('~', "_");
+    while folder.len() > 40 { folder.pop(); }
+    let prefix = format!("dh-{}~{folder}~", &digest[..32]);
+    let name = source.file_name().unwrap_or_default().to_string_lossy();
+    let mut start = name.len().saturating_sub(255 - prefix.len());
+    while !name.is_char_boundary(start) { start += 1; }
+    format!("{prefix}{}", &name[start..])
+}
+
+fn back_up(original: &Path, backups: &Backups) -> io::Result<()> {
+    let meta = match fs::metadata(original) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        result => result?,
+    };
     if !meta.is_file() || meta.len() > backups.cap {
         return Ok(());
     }
     fs::create_dir_all(backups.dir)?;
-    let dest = backups.dir.join(name);
-    // A backup folder that holds the document itself would replace it.
-    if fs::canonicalize(&dest).ok() == fs::canonicalize(original).ok() {
+    let source = fs::canonicalize(original)?;
+    if source.parent() == Some(fs::canonicalize(backups.dir)?.as_path()) {
         return Ok(());
     }
-    let (temp_path, mut file) = create_temp(backups.dir, name)?;
+    let dest = backups.dir.join(backup_name(&source));
+    let (temp_path, mut file) = create_temp(backups.dir, dest.file_name().unwrap_or_default())?;
     let mut temp = TempFile {
         path: temp_path,
         keep: false,
@@ -269,6 +289,7 @@ fn trim_backups(dir: &Path, keep: &Path, cap: u64) {
     let mut files: Vec<(SystemTime, u64, PathBuf)> = listing
         .flatten()
         .filter_map(|entry| {
+            if is_temp_name(&entry.file_name().to_string_lossy()) { return None; }
             let meta = entry.metadata().ok().filter(|m| m.is_file())?;
             Some((meta.modified().unwrap_or(UNIX_EPOCH), meta.len(), entry.path()))
         })
@@ -476,13 +497,13 @@ mod tests {
         };
         // The first save of a new file has nothing to back up.
         save(b"version 1", 1 << 20).unwrap();
-        assert!(!backups.join("letter.docx").exists());
+        assert!(!backups.join(backup_name(&dir.canonicalize().unwrap().join("letter.docx"))).exists());
         save(b"version 2", 1 << 20).unwrap();
-        assert_eq!(fs::read(backups.join("letter.docx")).unwrap(), b"version 1");
+        assert_eq!(fs::read(backups.join(backup_name(&dir.canonicalize().unwrap().join("letter.docx")))).unwrap(), b"version 1");
         // One backup per name: the newer replaces the older.
         save(b"version 3", 1 << 20).unwrap();
-        assert_eq!(fs::read(backups.join("letter.docx")).unwrap(), b"version 2");
-        assert_eq!(names_in(&backups), ["letter.docx"]);
+        assert_eq!(fs::read(backups.join(backup_name(&dir.canonicalize().unwrap().join("letter.docx")))).unwrap(), b"version 2");
+        assert_eq!(names_in(&backups), [backup_name(&dir.canonicalize().unwrap().join("letter.docx"))]);
         assert_eq!(fs::read(path).unwrap(), b"version 3");
 
         // Over the cap, the oldest backups go first.
@@ -493,10 +514,10 @@ mod tests {
             let backups = Backups { dir: &backups, cap: 1000 + i as u64 };
             replace_file(other.to_str().unwrap(), b"new", Some(accept), Some(backups)).unwrap();
         }
-        assert_eq!(names_in(&backups), ["b.txt"]);
+        assert_eq!(names_in(&backups), [backup_name(&dir.canonicalize().unwrap().join("b.txt"))]);
 
         // A failed save makes no backup.
-        let backups_before = fs::read(backups.join("b.txt")).unwrap();
+        let backups_before = fs::read(backups.join(backup_name(&dir.canonicalize().unwrap().join("b.txt")))).unwrap();
         let refused = replace_file(
             dir.join("b.txt").to_str().unwrap(),
             b"bad",
@@ -504,13 +525,41 @@ mod tests {
             Some(Backups { dir: &backups, cap: 1 << 20 }),
         );
         assert!(refused.is_err());
-        assert_eq!(fs::read(backups.join("b.txt")).unwrap(), backups_before);
+        assert_eq!(fs::read(backups.join(backup_name(&dir.canonicalize().unwrap().join("b.txt")))).unwrap(), backups_before);
 
         // A backup folder that is the document's own folder is not used.
         let own = Backups { dir: &dir, cap: 1 << 20 };
         replace_file(path, b"version 4", Some(accept), Some(own)).unwrap();
         assert_eq!(fs::read(path).unwrap(), b"version 4");
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn separate_sources_keep_separate_backups_and_skip_in_flight_files() {
+        let dir = folder("source_ids");
+        let backups = dir.join("backups");
+        fs::create_dir_all(&backups).unwrap();
+        let temp = backups.join(".report.txt.1234.tmp");
+        fs::write(&temp, b"writing").unwrap();
+        for name in ["a", "b"] {
+            let parent = dir.join(name);
+            fs::create_dir(&parent).unwrap();
+            let path = parent.join("report.txt");
+            fs::write(&path, name).unwrap();
+            replace_file(path.to_str().unwrap(), b"edited", Some(accept),
+                Some(Backups { dir: &backups, cap: 2 })).unwrap();
+        }
+        for name in ["a", "b"] {
+            let source = dir.join(name).join("report.txt").canonicalize().unwrap();
+            assert_eq!(fs::read_to_string(backups.join(backup_name(&source))).unwrap(), name);
+        }
+        assert_eq!(fs::read(&temp).unwrap(), b"writing");
+        let path = dir.join("a/report.txt");
+        let error = replace_file(path.to_str().unwrap(), b"bad", Some(accept),
+            Some(Backups { dir: &temp, cap: 100 })).unwrap_err();
+        assert!(error.message.contains("back up"));
+        assert_eq!(fs::read(path).unwrap(), b"edited");
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -525,7 +574,7 @@ mod tests {
         let path = dir.join("memo.txt");
         fs::write(&path, b"before").unwrap();
         save_verified(path.to_str().unwrap(), b"after", accept).unwrap();
-        assert_eq!(fs::read(backups.join("memo.txt")).unwrap(), b"before");
+        assert_eq!(fs::read(backups.join(backup_name(&dir.canonicalize().unwrap().join("memo.txt")))).unwrap(), b"before");
         // NULL and "" both turn backups off.
         assert_eq!(unsafe { set_backup_dir_c(std::ptr::null()) }, 0);
         assert_eq!(backup_dir(), None);
@@ -534,7 +583,7 @@ mod tests {
         assert_eq!(unsafe { set_backup_dir_c(empty.as_ptr()) }, 0);
         assert_eq!(backup_dir(), None);
         save_verified(path.to_str().unwrap(), b"again", accept).unwrap();
-        assert_eq!(fs::read(backups.join("memo.txt")).unwrap(), b"before", "no backup once turned off");
+        assert_eq!(fs::read(backups.join(backup_name(&dir.canonicalize().unwrap().join("memo.txt")))).unwrap(), b"before", "no backup once turned off");
         fs::remove_dir_all(&dir).unwrap();
     }
 

@@ -167,7 +167,7 @@ void main() {
           'path': path,
           'find': '2025',
           'replace': '2026',
-        });
+        }, confirmEdit: (_) async => true);
         expect(replaced['ok'], isTrue);
         expect(replaced['replacements'], 1);
 
@@ -215,7 +215,7 @@ void main() {
           'cells': [
             {'ref': 'B3', 'value': '1000'},
           ],
-        });
+        }, confirmEdit: (_) async => true);
         expect(updated['ok'], isTrue);
 
         final read = await DocHelperTools.execute('read_document', {'path': path});
@@ -243,7 +243,7 @@ void main() {
           'path': path,
           'title': 'Summary',
           'text': 'Key points',
-        });
+        }, confirmEdit: (_) async => true);
         expect(added['ok'], isTrue);
 
         final read = await DocHelperTools.execute('read_document', {'path': path});
@@ -268,7 +268,7 @@ void main() {
           'action': 'format_json',
           'path': path,
           'indent': 2,
-        });
+        }, confirmEdit: (_) async => true);
         expect(formatted['ok'], isTrue);
 
         final read = await DocHelperTools.execute('read_document', {'path': path});

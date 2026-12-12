@@ -34,7 +34,9 @@ class EngineBackups {
         final name = entity.uri.pathSegments.last;
         if (name.isEmpty || name.startsWith('.')) continue;
         final stat = await entity.stat();
-        found.add(BackupFile(entity.path, name, stat.modified, stat.size));
+        final parts = RegExp(r'^dh-[0-9a-f]{32}~([^~]*)~(.+)$', dotAll: true).firstMatch(name);
+        found.add(BackupFile(entity.path, parts?.group(2) ?? name, stat.modified, stat.size,
+            folder: parts?.group(1)));
       }
       found.sort((a, b) => b.modified.compareTo(a.modified));
       return found;
@@ -120,7 +122,9 @@ class EngineBackups {
 
 /// One backup: the version of [name] that a save replaced, kept as it was.
 class BackupFile {
-  const BackupFile(this.path, this.name, this.modified, this.size);
+  const BackupFile(this.path, this.name, this.modified, this.size, {this.folder});
+
+  final String? folder;
 
   final String path;
   final String name;

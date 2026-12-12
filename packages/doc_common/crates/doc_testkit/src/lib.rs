@@ -199,6 +199,7 @@ pub fn run_limited(name: &str, limits: Limits, f: impl FnOnce() + Send + 'static
         .spawn()?;
     let mut child = Reap(child);
     let mut peak = None;
+    let mut missed_samples = 0;
     loop {
         if let Some(status) = child.0.try_wait()? {
             return match status.code() {
@@ -217,6 +218,7 @@ pub fn run_limited(name: &str, limits: Limits, f: impl FnOnce() + Send + 'static
         if cfg!(target_os = "linux") {
             match rss_bytes(child.0.id()) {
                 Ok(bytes) => {
+                    missed_samples = 0;
                     peak = Some(peak.unwrap_or(0).max(bytes));
                     if let Some(limit) = limits.rss_bytes {
                         if bytes > limit {
@@ -226,7 +228,13 @@ pub fn run_limited(name: &str, limits: Limits, f: impl FnOnce() + Send + 'static
                     }
                 }
                 Err(_) if child.0.try_wait()?.is_some() => continue,
-                Err(error) if limits.rss_bytes.is_some() => return Err(error),
+                // Linux drops VmHWM as the worker exits, sometimes just
+                // before waitpid observes the exit. Recheck its status and
+                // deadline on the next poll, but never lose monitoring silently.
+                Err(error) if limits.rss_bytes.is_some() => {
+                    missed_samples += 1;
+                    if missed_samples >= 3 { return Err(error); }
+                }
                 Err(_) => {}
             }
         }

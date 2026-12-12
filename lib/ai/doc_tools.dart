@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_archive_core/flutter_archive_core.dart';
@@ -15,8 +16,13 @@ import '../services/document_save_service.dart';
 import '../services/export_fonts.dart';
 import '../services/library_service.dart';
 import '../services/pdf_core_service.dart';
+import '../services/public_pdf_save_service.dart';
 import '../utils/file_naming.dart';
+import '../utils/format_utils.dart';
+import 'sha256_file.dart';
 import 'web_search_tool.dart';
+
+part 'document_change.dart';
 
 /// DocHelper's native Rust-engine + web-search tool suite exposed to Gemma 4.
 ///
@@ -86,7 +92,12 @@ class DocHelperTools {
           },
           'max_chars': {
             'type': 'integer',
-            'description': 'Maximum characters to return (default 6000).',
+            'description': 'Maximum characters to return (default 4000).',
+          },
+          'cursor': {
+            'type': 'string',
+            'description':
+                'Pass next_cursor from a previous read with the same path, sheet and range.',
           },
           'page_range': {
             'type': 'string',
@@ -113,10 +124,7 @@ class DocHelperTools {
             'type': 'string',
             'description': 'Absolute path to the document.',
           },
-          'query': {
-            'type': 'string',
-            'description': 'Text to search for.',
-          },
+          'query': {'type': 'string', 'description': 'Text to search for.'},
           'match_case': {
             'type': 'boolean',
             'description': 'Whether search is case-sensitive (default false).',
@@ -187,7 +195,16 @@ class DocHelperTools {
             ],
           },
           'path': {'type': 'string'},
-          'sheet_index': {'type': 'integer'},
+          'sheet_index': {
+            'type': 'integer',
+            'description':
+                'Zero-based. Required for edits to an existing sheet in a multi-sheet workbook.',
+          },
+          'as_xlsx': {
+            'type': 'boolean',
+            'description':
+                'Save edits to CSV or TSV as a new Excel workbook, preserving Unicode.',
+          },
           'cells': {
             'type': 'array',
             'items': {
@@ -389,9 +406,45 @@ class DocHelperTools {
     bool allowWebSearch = false,
     String? activeDocumentPath,
     String activePassword = '',
+    ConfirmDocumentChange? confirmEdit,
+    bool Function()? isCurrent,
+    String saveLocation = 'Downloads',
   }) async {
     try {
-      return switch (name) {
+      _EditRequest? request;
+      if (name.endsWith('_edit')) {
+        // Snapshot the exact values being reviewed before any async work.
+        args = jsonDecode(jsonEncode(args)) as Map<String, dynamic>;
+        _validateEdit(name, args);
+        const editors = {
+          'word_edit': DocKind.word,
+          'sheet_edit': DocKind.sheet,
+          'slide_edit': DocKind.slides,
+          'text_edit': DocKind.text,
+        };
+        if (editors.containsKey(name) &&
+            !const {'create', 'export_pdf'}.contains(args['action'])) {
+          final source = await _resolvePathAsync(args, activeDocumentPath);
+          if (source == null || !await File(source).exists()) {
+            throw const _ToolProblem('Choose an existing document to edit.');
+          }
+          final path = await File(source).resolveSymbolicLinks();
+          if (DocKind.ofPath(path) != editors[name]) {
+            throw const _ToolProblem(
+              'The tool does not match this type of document.',
+            );
+          }
+          args['path'] = path;
+          request = _EditRequest(
+            path,
+            await Sha256Digest.hashFile(path),
+            args,
+            confirmEdit,
+            isCurrent,
+          );
+        }
+      }
+      final result = switch (name) {
         'list_files' => await _listFiles(args),
         'read_document' => await _readDocument(
           args,
@@ -405,18 +458,22 @@ class DocHelperTools {
         ),
         'word_edit' => await _wordEdit(
           args,
+          request: request,
           activeDocumentPath: activeDocumentPath,
         ),
         'sheet_edit' => await _sheetEdit(
           args,
+          request: request,
           activeDocumentPath: activeDocumentPath,
         ),
         'slide_edit' => await _slideEdit(
           args,
+          request: request,
           activeDocumentPath: activeDocumentPath,
         ),
         'text_edit' => await _textEdit(
           args,
+          request: request,
           activeDocumentPath: activeDocumentPath,
         ),
         'pdf_edit' => await _pdfEdit(
@@ -428,27 +485,39 @@ class DocHelperTools {
           args,
           activeDocumentPath: activeDocumentPath,
         ),
-        'web_search' => allowWebSearch
-            ? await WebSearchTool.search(
-                _str(args['query']) ?? '',
-                maxResults: _int(args['max_results']) ?? 5,
-              )
-            : const {
-                'ok': false,
-                'error':
-                    'Web search is turned off. Ask the user to enable the Web search toggle.',
-              },
-        'fetch_webpage' => allowWebSearch
-            ? await WebSearchTool.fetchWebpage(
-                _str(args['url']) ?? '',
-                maxChars: (_int(args['max_chars']) ?? 3000).clamp(200, 6000),
-              )
-            : const {
-                'ok': false,
-                'error':
-                    'Web search is turned off. Ask the user to enable the Web search toggle.',
-              },
+        'web_search' =>
+          allowWebSearch
+              ? await WebSearchTool.search(
+                  _str(args['query']) ?? '',
+                  maxResults: _int(args['max_results']) ?? 5,
+                )
+              : const {
+                  'ok': false,
+                  'error':
+                      'Web search is turned off. Ask the user to enable the Web search toggle.',
+                },
+        'fetch_webpage' =>
+          allowWebSearch
+              ? await WebSearchTool.fetchWebpage(
+                  _str(args['url']) ?? '',
+                  maxChars: (_int(args['max_chars']) ?? 3000).clamp(200, 6000),
+                )
+              : const {
+                  'ok': false,
+                  'error':
+                      'Web search is turned off. Ask the user to enable the Web search toggle.',
+                },
         _ => {'ok': false, 'error': 'Unknown tool: $name'},
+      };
+      final saved = result['saved_path'];
+      if (saved is! String) return result;
+      return {...result, ...await publishSavedFile(saved, saveLocation)};
+    } on _ToolProblem catch (e) {
+      return {
+        'ok': false,
+        'tool': name,
+        'error': e.message,
+        if (e.choices != null) 'choices': e.choices,
       };
     } catch (e) {
       return {'ok': false, 'tool': name, 'error': '$e'};
@@ -481,7 +550,6 @@ class DocHelperTools {
   ) async {
     final raw = _resolvePath(args, fallback);
     if (raw == null || raw.isEmpty) return null;
-    if (await File(raw).exists()) return raw;
     if (!raw.contains('/') && !raw.contains(r'\')) {
       final needle = raw.toLowerCase();
       var entries = LibraryService.lastResult ?? const <LibraryEntry>[];
@@ -492,9 +560,26 @@ class DocHelperTools {
           entries = const [];
         }
       }
-      for (final e in entries) {
-        if (e.name.toLowerCase() == needle) return e.path;
+      // A just-opened attachment may not be in the cached library yet.
+      final matches = <String>{};
+      if (fallback != null &&
+          documentDisplayName(fallback).toLowerCase() == needle &&
+          await File(fallback).exists()) {
+        matches.add(fallback);
       }
+      for (final e in entries) {
+        if (e.name.toLowerCase() == needle && await File(e.path).exists()) {
+          matches.add(e.path);
+        }
+      }
+      if (matches.length > 1) {
+        throw _ToolProblem(
+          'More than one file is named $raw. Choose the full path.',
+          choices: matches.toList(),
+        );
+      }
+      if (matches.length == 1) return matches.single;
+      throw _ToolProblem('No file named $raw was found in the library.');
     }
     return raw;
   }
@@ -575,14 +660,38 @@ class DocHelperTools {
     return '${dir.path}/${stem}_${DateTime.now().millisecondsSinceEpoch}.$ext';
   }
 
-  static Future<void> _publishIfNeeded(String path) async {
+  /// Repeat a failed public write without running the edit a second time.
+  static Future<Map<String, dynamic>> publishSavedFile(
+    String path,
+    String location,
+  ) async {
     try {
-      await DocumentSaveService.afterSave(
+      final message = await DocumentSaveService.afterSave(
         workingPath: path,
-        location: 'Documents',
+        location: location,
       );
+      final needsCopy = await DocumentSaveService.needsPublicCopy(path);
+      final copy = needsCopy
+          ? await PublicPdfSaveService.latestCopy(path)
+          : null;
+      if (needsCopy && copy == null) {
+        throw StateError('No public copy was confirmed.');
+      }
+      return {
+        'ok': true,
+        'local_saved': true,
+        'message': message,
+        'publication': needsCopy ? 'published' : 'not_required',
+        if (copy != null) 'public_path': copy.path,
+      };
     } catch (_) {
-      // Saving succeeded; public mirror publishing is best-effort (e.g. in tests).
+      return {
+        'ok': false,
+        'local_saved': true,
+        'publication': 'failed',
+        'error':
+            'Saved locally. Public copy failed. Retry publication only, without repeating the edit.',
+      };
     }
   }
 
@@ -592,30 +701,30 @@ class DocHelperTools {
     if (m == null) return null;
     final letters = m.group(1)!.toUpperCase();
     final rowNum = int.tryParse(m.group(2)!);
-    if (rowNum == null || rowNum < 1) return null;
+    if (rowNum == null || rowNum < 1 || rowNum > 1048576) return null;
     var col = 0;
     for (final code in letters.codeUnits) {
       col = col * 26 + (code - 64);
+      if (col > 16384) return null;
     }
     return (row: rowNum - 1, col: col - 1);
   }
 
   static (int, int)? _parseRange(String? spec, int total) {
     if (spec == null || spec.trim().isEmpty) return null;
-    final clean = spec.trim();
-    final dash = clean.indexOf('-');
-    if (dash < 0) {
-      final one = int.tryParse(clean);
-      if (one == null) return null;
-      final idx = (one - 1).clamp(0, total - 1);
-      return (idx, idx);
+    final match = RegExp(r'^(\d+)(?:\s*-\s*(\d+))?$').firstMatch(spec.trim());
+    final first = int.tryParse(match?[1] ?? '');
+    final last = int.tryParse(match?[2] ?? match?[1] ?? '');
+    if (first == null ||
+        last == null ||
+        first < 1 ||
+        last < first ||
+        last > total) {
+      throw _ToolProblem(
+        'Choose a page or ascending range between 1 and $total.',
+      );
     }
-    final a = int.tryParse(clean.substring(0, dash).trim());
-    final b = int.tryParse(clean.substring(dash + 1).trim());
-    if (a == null || b == null) return null;
-    final start = (a - 1).clamp(0, total - 1);
-    final end = (b - 1).clamp(start, total - 1);
-    return (start, end);
+    return (first - 1, last - 1);
   }
 
   // --------------------------------------------------------------- list_files
@@ -663,13 +772,17 @@ class DocHelperTools {
     }
     final maxChars = (_int(args['max_chars']) ?? 4000).clamp(400, 8000);
     final pageRange = _str(args['page_range']);
+    final page = _ReadPage(args['cursor'], maxChars);
     final sheetName = _str(args['sheet_name']);
     final kind = DocKind.ofPath(path);
 
     switch (kind) {
       case DocKind.pdf:
         if (!PdfCoreService.isAvailable) {
-          return const {'ok': false, 'error': 'Native PDF engine is unavailable.'};
+          return const {
+            'ok': false,
+            'error': 'Native PDF engine is unavailable.',
+          };
         }
         final export = await PdfCoreService.exportForAi(
           path,
@@ -679,19 +792,12 @@ class DocHelperTools {
             ? _parseRange(pageRange, export.pageCount)
             : null;
         final buf = StringBuffer();
-        var truncated = false;
-        for (final chunk in export.chunks) {
-          if (range != null &&
-              (chunk.pageEnd < range.$1 || chunk.pageStart > range.$2)) {
-            continue;
-          }
-          final piece = '[${chunk.citation}] ${chunk.text}\n\n';
-          if (buf.length + piece.length > maxChars) {
-            buf.write(piece.substring(0, maxChars - buf.length));
-            truncated = true;
-            break;
-          }
-          buf.write(piece);
+        final start = range?.$1 ?? 0;
+        final last = range?.$2 ?? export.pageCount - 1;
+        for (var i = start + page.start; i <= last; i++) {
+          final piece = '[p. ${i + 1}] ${export.pages[i]}\n\n';
+          buf.write(page.take(piece, i - start));
+          if (page.full) break;
         }
         return {
           'ok': true,
@@ -700,40 +806,42 @@ class DocHelperTools {
           'title': export.title,
           'page_count': export.pageCount,
           'has_text_layer': export.hasTextLayer,
-          'truncated': truncated,
+          ...page.status,
           'text': buf.toString().trim(),
         };
 
       case DocKind.word:
         if (!WordCore.isAvailable) {
-          return const {'ok': false, 'error': 'Native Word engine is unavailable.'};
+          return const {
+            'ok': false,
+            'error': 'Native Word engine is unavailable.',
+          };
         }
         final doc = await WordCore.open(path);
         try {
           final info = doc.info();
           final counts = await doc.countsAsync();
-          final blocks = await doc.blockSummariesAsync(0, 120);
+          final blocks = await doc.blockSummariesAsync(page.start, 120);
           final paras = <Map<String, dynamic>>[];
-          var chars = 0;
-          var truncated = false;
-          for (final block in blocks) {
-            if (block is ParaBlock) {
-              final text = _paraText(block);
-              if (chars + text.length > maxChars && paras.isNotEmpty) {
-                truncated = true;
-                break;
-              }
-              chars += text.length;
-              paras.add({
-                'id': block.id,
-                'style': block.style.styleName,
-                'text': text,
-              });
-            } else if (block is TableBlock) {
-              final preview = '[Table id=${block.id}, ${block.rowCount} rows]';
-              chars += preview.length;
-              paras.add({'id': block.id, 'type': 'table', 'text': preview});
-            }
+          var tablesOmitted = false;
+          for (final (i, block) in blocks.indexed) {
+            if (block is TableBlock) tablesOmitted = true;
+            final text = switch (block) {
+              ParaBlock() => _paraText(block),
+              OtherBlock() => block.text,
+              TableBlock() => '[Table id=${block.id}, ${block.rowCount} rows]',
+            };
+            paras.add({
+              'id': block.id,
+              if (block is ParaBlock) 'style': block.style.styleName,
+              if (block is TableBlock) 'type': 'table',
+              'text': page.take(text, page.start + i),
+            });
+            if (page.full) break;
+          }
+          final next = page.start + paras.length;
+          if (!page.full && next < info.blockCount && paras.isNotEmpty) {
+            page.more(next);
           }
           return {
             'ok': true,
@@ -742,7 +850,11 @@ class DocHelperTools {
             'format': info.format,
             'words': counts.words,
             'paragraph_count': counts.paragraphs,
-            'truncated': truncated,
+            'block_count': info.blockCount,
+            'first_block': page.start,
+            ...page.status,
+            if (tablesOmitted) 'truncated': true,
+            if (tablesOmitted) 'tables_preview_only': true,
             'paragraphs': paras,
           };
         } finally {
@@ -751,7 +863,10 @@ class DocHelperTools {
 
       case DocKind.sheet:
         if (!SheetCore.isAvailable) {
-          return const {'ok': false, 'error': 'Native Sheet engine is unavailable.'};
+          return const {
+            'ok': false,
+            'error': 'Native Sheet engine is unavailable.',
+          };
         }
         final book = await SheetCore.open(path);
         try {
@@ -761,34 +876,42 @@ class DocHelperTools {
             final found = info.sheets.indexWhere(
               (s) => s.name.toLowerCase() == sheetName.toLowerCase(),
             );
-            if (found >= 0) sheetIdx = found;
+            if (found < 0) {
+              throw _ToolProblem(
+                'Worksheet does not exist.',
+                choices: info.sheets.map((s) => s.name).toList(),
+              );
+            }
+            sheetIdx = found;
           }
           final sheet = info.sheets[sheetIdx];
           final used = sheet.used;
           final rowsOut = <List<String>>[];
-          var truncated = false;
+          String? window;
           if (used != null) {
-            final r1 = used.r1.clamp(used.r0, used.r0 + 80);
-            final c1 = used.c1.clamp(used.c0, used.c0 + 20);
-            final win = book.window(sheetIdx, used.r0, used.c0, r1, c1);
-            final byRow = <int, List<GridCell>>{};
-            for (final c in win.cells) {
-              (byRow[c.row] ??= []).add(c);
+            const height = 81;
+            const width = 21;
+            final across = (used.c1 - used.c0) ~/ width + 1;
+            final r0 = used.r0 + (page.start ~/ across) * height;
+            final c0 = used.c0 + (page.start % across) * width;
+            if (r0 > used.r1) {
+              throw const _ToolProblem('Invalid worksheet cursor.');
             }
-            var chars = 0;
-            final sortedRows = byRow.keys.toList()..sort();
-            for (final r in sortedRows) {
-              final cells = byRow[r]!..sort((a, b) => a.col.compareTo(b.col));
-              final rowStrs = <String>[
-                for (final c in cells) '${cellName(c.row, c.col)}: ${c.text}',
-              ];
-              final lineLen = rowStrs.fold<int>(0, (s, x) => s + x.length + 2);
-              if (chars + lineLen > maxChars && rowsOut.isNotEmpty) {
-                truncated = true;
-                break;
-              }
-              chars += lineLen;
-              rowsOut.add(rowStrs);
+            final r1 = used.r1.clamp(r0, r0 + height - 1);
+            final c1 = used.c1.clamp(c0, c0 + width - 1);
+            window = '${cellName(r0, c0)}:${cellName(r1, c1)}';
+            final win = book.window(sheetIdx, r0, c0, r1, c1);
+            final byRow = <int, List<String>>{};
+            for (final (i, cell) in win.cells.indexed.skip(page.item)) {
+              final value = '${cellName(cell.row, cell.col)}: ${cell.text}';
+              (byRow[cell.row] ??= []).add(
+                page.take(value, page.start, item: i),
+              );
+              if (page.full) break;
+            }
+            rowsOut.addAll(byRow.values);
+            if (!page.full && (r1 < used.r1 || c1 < used.c1)) {
+              page.more(page.start + 1);
             }
           }
           return {
@@ -799,7 +922,8 @@ class DocHelperTools {
             'sheets': [for (final s in info.sheets) s.name],
             'active_sheet': sheet.name,
             'used_range': used?.toString() ?? 'empty',
-            'truncated': truncated,
+            ...page.status,
+            'window': window,
             'rows': rowsOut,
           };
         } finally {
@@ -808,7 +932,10 @@ class DocHelperTools {
 
       case DocKind.slides:
         if (!SlideCore.isAvailable) {
-          return const {'ok': false, 'error': 'Native Slide engine is unavailable.'};
+          return const {
+            'ok': false,
+            'error': 'Native Slide engine is unavailable.',
+          };
         }
         final deck = await SlideCore.open(path);
         try {
@@ -818,34 +945,34 @@ class DocHelperTools {
                     (0, info.slideCount - 1))
               : null;
           final slidesOut = <Map<String, dynamic>>[];
-          var chars = 0;
-          var truncated = false;
           if (range != null) {
-            for (var i = range.$1; i <= range.$2; i++) {
+            for (var i = range.$1 + page.start; i <= range.$2; i++) {
               final scene = await deck.sceneAsync(i);
               final notes = await deck.notesAsync(i);
               final shapes = <Map<String, dynamic>>[];
-              for (final item in scene.items) {
-                final textBox = item.text;
-                if (textBox == null || textBox.paras.isEmpty) continue;
-                final text = textBox.paras
+              final slide = i - range.$1;
+              final first = slide == page.start ? page.item : 0;
+              for (final (j, item) in scene.items.indexed.skip(first)) {
+                final box = item.text;
+                if (box == null) continue;
+                final text = box.paras
                     .map((p) => p.runs.map((r) => r.text).join())
                     .join('\n')
                     .trim();
                 if (text.isEmpty) continue;
-                shapes.add({'id': item.id, 'text': text});
-                chars += text.length;
+                shapes.add({
+                  'id': item.id,
+                  'text': page.take(text, slide, item: j),
+                });
+                if (page.full) break;
               }
-              chars += notes.length;
               slidesOut.add({
                 'index': i,
                 'shapes': shapes,
-                if (notes.trim().isNotEmpty) 'notes': notes.trim(),
+                if (!page.full && notes.trim().isNotEmpty)
+                  'notes': page.take(notes, slide, item: scene.items.length),
               });
-              if (chars > maxChars) {
-                truncated = true;
-                break;
-              }
+              if (page.full) break;
             }
           }
           return {
@@ -854,7 +981,7 @@ class DocHelperTools {
             'kind': 'slides',
             'format': info.format,
             'slide_count': info.slideCount,
-            'truncated': truncated,
+            ...page.status,
             'slides': slidesOut,
           };
         } finally {
@@ -864,20 +991,20 @@ class DocHelperTools {
       case DocKind.text:
         if (!TextCore.isAvailable) {
           final raw = await File(path).readAsString();
-          final truncated = raw.length > maxChars;
+          final piece = page.take(raw, 0);
           return {
             'ok': true,
             'path': path,
             'kind': 'text',
-            'truncated': truncated,
-            'text': truncated ? raw.substring(0, maxChars) : raw,
+            ...page.status,
+            'text': piece,
           };
         }
         final doc = await TextCore.open(path);
         try {
           final info = await doc.infoAsync(withStats: true);
           final text = await doc.textAsync();
-          final truncated = text.length > maxChars;
+          final piece = page.take(text, 0);
           return {
             'ok': true,
             'path': path,
@@ -886,8 +1013,8 @@ class DocHelperTools {
             'line_ending': info.lineEnding.code,
             'lines': info.lines,
             'words': info.words,
-            'truncated': truncated,
-            'text': truncated ? text.substring(0, maxChars) : text,
+            ...page.status,
+            'text': piece,
           };
         } finally {
           doc.close();
@@ -907,8 +1034,11 @@ class DocHelperTools {
           'kind': 'archive',
           'format': listing.format.code,
           'entry_count': listing.entries.length,
+          'truncated': page.start + 60 < listing.entries.length,
+          if (page.start + 60 < listing.entries.length)
+            'next_cursor': '${page.start + 60}:0:0',
           'entries': [
-            for (final e in listing.entries.take(60))
+            for (final e in listing.entries.skip(page.start).take(60))
               {
                 'index': e.index,
                 'path': e.path,
@@ -1046,7 +1176,10 @@ class DocHelperTools {
           deck.close();
         }
       default:
-        return {'ok': false, 'error': 'Search not supported for ${kind.label}.'};
+        return {
+          'ok': false,
+          'error': 'Search not supported for ${kind.label}.',
+        };
     }
   }
 
@@ -1054,6 +1187,7 @@ class DocHelperTools {
 
   static Future<Map<String, dynamic>> _wordEdit(
     Map<String, dynamic> args, {
+    required _EditRequest? request,
     String? activeDocumentPath,
   }) async {
     if (!WordCore.isAvailable) {
@@ -1071,15 +1205,14 @@ class DocHelperTools {
         if (rawParas.isNotEmpty) {
           doc.setParagraphs(firstId, firstId, [
             for (var i = 0; i < rawParas.length; i++)
-              NewParagraph(
-                [TextEdit(rawParas[i], const RunStyle())],
-                style: i == 0 && rawParas.length > 1 ? 'Heading1' : null,
-              ),
+              NewParagraph([
+                TextEdit(rawParas[i], const RunStyle()),
+              ], style: i == 0 && rawParas.length > 1 ? 'Heading1' : null),
           ]);
         }
         final outPath = await _newDocPath(outName, 'docx');
         await doc.save(outPath);
-        await _publishIfNeeded(outPath);
+
         return {
           'ok': true,
           'action': 'create',
@@ -1101,14 +1234,15 @@ class DocHelperTools {
       final info = doc.info();
       if (action == 'export_pdf') {
         final baseName =
-            _str(args['output_name']) ?? DocKind.titleOf(path);
+            _str(args['output_name']) ??
+            DocKind.titleOf(documentDisplayName(path));
         final outPath = await _newDocPath(baseName, 'pdf');
         final pages = await doc.exportPdf(
           outPath,
           fontDirs: exportFontDirs(),
           title: baseName,
         );
-        await _publishIfNeeded(outPath);
+
         return {
           'ok': true,
           'action': 'export_pdf',
@@ -1119,9 +1253,12 @@ class DocHelperTools {
 
       late final String savePath;
       if (info.writesBack) {
-        savePath = path;
+        savePath = await DocumentSaveService.workingPathFor(path);
       } else {
-        savePath = await _newDocPath(DocKind.titleOf(path), 'docx');
+        savePath = await _newDocPath(
+          DocKind.titleOf(documentDisplayName(path)),
+          'docx',
+        );
       }
 
       switch (action) {
@@ -1133,8 +1270,13 @@ class DocHelperTools {
             replace,
             matchCase: _bool(args['match_case']),
           );
-          await doc.save(savePath);
-          await _publishIfNeeded(savePath);
+          await doc.save(
+            await request!.approve(
+              savePath,
+              summary: 'Replace ${res.count} matches.',
+            ),
+          );
+
           return {
             'ok': true,
             'action': 'replace_all',
@@ -1149,13 +1291,16 @@ class DocHelperTools {
             return const {'ok': false, 'error': 'para_id is required.'};
           }
           final existing = doc.paragraph(paraId);
-          final style = _str(args['style']) ?? existing?.style.styleId;
-          final runStyle = existing?.style.mark ?? const RunStyle();
+          if (existing == null) {
+            throw const _ToolProblem('Paragraph not found.');
+          }
+          final style = _str(args['style']) ?? existing.style.styleId;
+          final runStyle = existing.style.mark;
           doc.setParagraphs(paraId, paraId, [
             NewParagraph([TextEdit(text, runStyle)], style: style),
           ]);
-          await doc.save(savePath);
-          await _publishIfNeeded(savePath);
+          await doc.save(await request!.approve(savePath));
+
           return {
             'ok': true,
             'action': 'set_paragraph',
@@ -1166,22 +1311,15 @@ class DocHelperTools {
         case 'append_paragraph':
           final text = _str(args['text']) ?? '';
           final style = _str(args['style']);
-          final blocks = await doc.blockSummariesAsync(0, 5000);
-          final lastPara = blocks.whereType<ParaBlock>().lastOrNull;
-          if (lastPara == null) {
-            return const {'ok': false, 'error': 'No paragraph found in body.'};
-          }
-          doc.setParagraphs(lastPara.id, lastPara.id, [
-            NewParagraph([
-              TextEdit(_paraText(lastPara), lastPara.style.mark),
-            ], style: lastPara.style.styleId),
+          final inserted = doc.appendParagraph(
             NewParagraph([TextEdit(text, const RunStyle())], style: style),
-          ]);
-          await doc.save(savePath);
-          await _publishIfNeeded(savePath);
+          );
+          await doc.save(await request!.approve(savePath));
+
           return {
             'ok': true,
             'action': 'append_paragraph',
+            'para_id': inserted.ids.single,
             'saved_path': savePath,
           };
 
@@ -1190,9 +1328,17 @@ class DocHelperTools {
           if (id == null) {
             return const {'ok': false, 'error': 'para_id is required.'};
           }
+          final paragraph = doc.paragraph(id);
           doc.deleteBlock(id);
-          await doc.save(savePath);
-          await _publishIfNeeded(savePath);
+          await doc.save(
+            await request!.approve(
+              savePath,
+              summary: paragraph == null
+                  ? 'Delete block $id.'
+                  : 'Delete paragraph: ${paragraph.text}',
+            ),
+          );
+
           return {
             'ok': true,
             'action': 'delete_block',
@@ -1205,8 +1351,8 @@ class DocHelperTools {
           final rows = (_int(args['rows']) ?? 2).clamp(1, 50);
           final cols = (_int(args['cols']) ?? 2).clamp(1, 20);
           doc.insertTable(afterId, rows, cols);
-          await doc.save(savePath);
-          await _publishIfNeeded(savePath);
+          await doc.save(await request!.approve(savePath));
+
           return {
             'ok': true,
             'action': 'insert_table',
@@ -1227,10 +1373,14 @@ class DocHelperTools {
 
   static Future<Map<String, dynamic>> _sheetEdit(
     Map<String, dynamic> args, {
+    required _EditRequest? request,
     String? activeDocumentPath,
   }) async {
     if (!SheetCore.isAvailable) {
-      return const {'ok': false, 'error': 'Native Sheet engine is unavailable.'};
+      return const {
+        'ok': false,
+        'error': 'Native Sheet engine is unavailable.',
+      };
     }
     final action = _str(args['action']) ?? '';
 
@@ -1241,7 +1391,11 @@ class DocHelperTools {
       final book = SheetCore.create();
       try {
         if (sheetName != null && sheetName.trim().isNotEmpty) {
-          book.apply({'op': 'renameSheet', 'sheet': 0, 'name': sheetName.trim()});
+          book.apply({
+            'op': 'renameSheet',
+            'sheet': 0,
+            'name': sheetName.trim(),
+          });
         }
         final computed = <String, String>{};
         for (final entry in cells) {
@@ -1260,7 +1414,7 @@ class DocHelperTools {
         }
         final outPath = await _newDocPath(outName, 'xlsx');
         final warnings = await book.save(outPath, SheetFormat.xlsx);
-        await _publishIfNeeded(outPath);
+
         return {
           'ok': true,
           'action': 'create',
@@ -1281,21 +1435,27 @@ class DocHelperTools {
     final book = await SheetCore.open(path);
     try {
       final info = book.info();
-      final sheetIndex = (_int(args['sheet_index']) ?? info.active).clamp(
-        0,
-        info.sheets.length - 1,
-      );
+      if (info.sheets.length > 1 &&
+          !args.containsKey('sheet_index') &&
+          !const {'add_sheet', 'export_pdf'}.contains(action)) {
+        throw const _ToolProblem('Choose a sheet_index for this workbook.');
+      }
+      final sheetIndex = _int(args['sheet_index']) ?? info.active;
+      if (sheetIndex < 0 || sheetIndex >= info.sheets.length) {
+        throw const _ToolProblem('The selected sheet does not exist.');
+      }
 
       if (action == 'export_pdf') {
         final baseName =
-            _str(args['output_name']) ?? DocKind.titleOf(path);
+            _str(args['output_name']) ??
+            DocKind.titleOf(documentDisplayName(path));
         final outPath = await _newDocPath(baseName, 'pdf');
         final pages = await book.exportPdf(
           outPath,
           fontDirs: exportFontDirs(),
           title: baseName,
         );
-        await _publishIfNeeded(outPath);
+
         return {
           'ok': true,
           'action': 'export_pdf',
@@ -1304,10 +1464,35 @@ class DocHelperTools {
         };
       }
 
-      final saveFormat = info.saveFormat;
-      final savePath = info.writesBack
-          ? path
-          : await _newDocPath(DocKind.titleOf(path), saveFormat.code);
+      final delimited = const {
+        SheetFormat.csv,
+        SheetFormat.tsv,
+      }.contains(info.saveFormat);
+      final convert =
+          delimited &&
+          (args['as_xlsx'] == true ||
+              const {'add_sheet', 'rename_sheet'}.contains(action));
+      final saveFormat = convert ? SheetFormat.xlsx : info.saveFormat;
+      final savePath = info.writesBack && !convert
+          ? await DocumentSaveService.workingPathFor(path)
+          : await _newDocPath(
+              DocKind.titleOf(documentDisplayName(path)),
+              saveFormat.code,
+            );
+
+      Future<Map<String, dynamic>> save() async {
+        final target = await request!.approve(
+          savePath,
+          summary:
+              'Sheet: ${info.sheets[sheetIndex].name} · Save as ${saveFormat.code}',
+        );
+        final warnings = await book.save(target, saveFormat);
+        return {
+          'saved_path': target,
+          'format': saveFormat.code,
+          if (warnings.isNotEmpty) 'warnings': warnings,
+        };
+      }
 
       switch (action) {
         case 'set_cells':
@@ -1329,15 +1514,12 @@ class DocHelperTools {
               computed[entry.ref] = win.cells.first.text;
             }
           }
-          final warnings = await book.save(savePath, saveFormat);
-          await _publishIfNeeded(savePath);
           return {
             'ok': true,
             'action': 'set_cells',
             'updated': updated,
             'computed': computed,
-            'saved_path': savePath,
-            if (warnings.isNotEmpty) 'warnings': warnings,
+            ...await save(),
           };
 
         case 'insert_rows':
@@ -1350,28 +1532,24 @@ class DocHelperTools {
             'insert_cols' => 'insertCols',
             _ => 'deleteCols',
           };
-          final at = (_int(args['at']) ?? 0).clamp(0, 100000);
-          final count = (_int(args['count']) ?? 1).clamp(1, 500);
+          final at = args['at'] as int;
+          final count = args['count'] as int;
           await book.applyAsync({
             'op': opName,
             'sheet': sheetIndex,
             'at': at,
             'count': count,
           });
-          await book.save(savePath, saveFormat);
-          await _publishIfNeeded(savePath);
-          return {'ok': true, 'action': action, 'saved_path': savePath};
+          return {'ok': true, 'action': action, ...await save()};
 
         case 'add_sheet':
           final name = (_str(args['name']) ?? 'Sheet').trim();
           await book.applyAsync({'op': 'addSheet', 'name': name});
-          await book.save(savePath, saveFormat);
-          await _publishIfNeeded(savePath);
           return {
             'ok': true,
             'action': 'add_sheet',
             'name': name,
-            'saved_path': savePath,
+            ...await save(),
           };
 
         case 'rename_sheet':
@@ -1384,13 +1562,11 @@ class DocHelperTools {
             'sheet': sheetIndex,
             'name': name,
           });
-          await book.save(savePath, saveFormat);
-          await _publishIfNeeded(savePath);
           return {
             'ok': true,
             'action': 'rename_sheet',
             'name': name,
-            'saved_path': savePath,
+            ...await save(),
           };
 
         default:
@@ -1405,10 +1581,14 @@ class DocHelperTools {
 
   static Future<Map<String, dynamic>> _slideEdit(
     Map<String, dynamic> args, {
+    required _EditRequest? request,
     String? activeDocumentPath,
   }) async {
     if (!SlideCore.isAvailable) {
-      return const {'ok': false, 'error': 'Native Slide engine is unavailable.'};
+      return const {
+        'ok': false,
+        'error': 'Native Slide engine is unavailable.',
+      };
     }
     final action = _str(args['action']) ?? '';
 
@@ -1446,7 +1626,7 @@ class DocHelperTools {
         }
         final outPath = await _newDocPath(outName, 'pptx');
         await deck.save(outPath);
-        await _publishIfNeeded(outPath);
+
         return {
           'ok': true,
           'action': 'create',
@@ -1466,16 +1646,22 @@ class DocHelperTools {
     final deck = await SlideCore.open(path);
     try {
       final info = await deck.infoAsync();
+      for (final key in ['slide_index', 'to_index']) {
+        if (args[key] is int && args[key] >= info.slideCount) {
+          throw const _ToolProblem('The selected slide does not exist.');
+        }
+      }
       if (action == 'export_pdf') {
         final baseName =
-            _str(args['output_name']) ?? DocKind.titleOf(path);
+            _str(args['output_name']) ??
+            DocKind.titleOf(documentDisplayName(path));
         final outPath = await _newDocPath(baseName, 'pdf');
         final pages = await deck.exportPdf(
           outPath,
           fontDirs: exportFontDirs(),
           title: baseName,
         );
-        await _publishIfNeeded(outPath);
+
         return {
           'ok': true,
           'action': 'export_pdf',
@@ -1485,8 +1671,11 @@ class DocHelperTools {
       }
 
       final savePath = info.writesBack
-          ? path
-          : await _newDocPath(DocKind.titleOf(path), 'pptx');
+          ? await DocumentSaveService.workingPathFor(path)
+          : await _newDocPath(
+              DocKind.titleOf(documentDisplayName(path)),
+              'pptx',
+            );
 
       switch (action) {
         case 'set_shape_text':
@@ -1497,16 +1686,16 @@ class DocHelperTools {
           }
           final paras = parseStringList(args['paragraphs']);
           deck.setText(slideIndex, shapeId, paras);
-          await deck.save(savePath);
-          await _publishIfNeeded(savePath);
+          await deck.save(await request!.approve(savePath));
+
           return {'ok': true, 'action': action, 'saved_path': savePath};
 
         case 'add_text_box':
           final slideIndex = _int(args['slide_index']) ?? 0;
           final text = _str(args['text']) ?? '';
           deck.addTextBox(slideIndex, 60, 120, 560, 140, text);
-          await deck.save(savePath);
-          await _publishIfNeeded(savePath);
+          await deck.save(await request!.approve(savePath));
+
           return {'ok': true, 'action': action, 'saved_path': savePath};
 
         case 'add_slide':
@@ -1531,8 +1720,8 @@ class DocHelperTools {
               deck.addTextBox(idx, 48, 140, 620, 220, body);
             }
           }
-          await deck.save(savePath);
-          await _publishIfNeeded(savePath);
+          await deck.save(await request!.approve(savePath));
+
           return {
             'ok': true,
             'action': 'add_slide',
@@ -1543,24 +1732,24 @@ class DocHelperTools {
         case 'delete_slide':
           final slideIndex = _int(args['slide_index']) ?? 0;
           deck.deleteSlide(slideIndex);
-          await deck.save(savePath);
-          await _publishIfNeeded(savePath);
+          await deck.save(await request!.approve(savePath));
+
           return {'ok': true, 'action': action, 'saved_path': savePath};
 
         case 'move_slide':
           final from = _int(args['slide_index']) ?? 0;
           final to = _int(args['to_index']) ?? 0;
           deck.moveSlide(from, to);
-          await deck.save(savePath);
-          await _publishIfNeeded(savePath);
+          await deck.save(await request!.approve(savePath));
+
           return {'ok': true, 'action': action, 'saved_path': savePath};
 
         case 'set_notes':
           final slideIndex = _int(args['slide_index']) ?? 0;
           final notes = _str(args['text']) ?? '';
           deck.setNotes(slideIndex, notes);
-          await deck.save(savePath);
-          await _publishIfNeeded(savePath);
+          await deck.save(await request!.approve(savePath));
+
           return {'ok': true, 'action': action, 'saved_path': savePath};
 
         default:
@@ -1575,6 +1764,7 @@ class DocHelperTools {
 
   static Future<Map<String, dynamic>> _textEdit(
     Map<String, dynamic> args, {
+    required _EditRequest? request,
     String? activeDocumentPath,
   }) async {
     if (!TextCore.isAvailable) {
@@ -1585,6 +1775,11 @@ class DocHelperTools {
     if (action == 'create') {
       final rawName = (_str(args['output_name']) ?? 'note.txt').trim();
       final ext = DocKind.extensionOf(rawName);
+      if (ext.isNotEmpty &&
+          DocKind.ofPath(rawName) != DocKind.text &&
+          !const {'csv', 'tsv'}.contains(ext)) {
+        throw const _ToolProblem('Choose a text filename such as note.txt.');
+      }
       final stem = ext.isEmpty
           ? rawName
           : rawName.substring(0, rawName.length - ext.length - 1);
@@ -1593,7 +1788,7 @@ class DocHelperTools {
       try {
         await doc.setTextAsync(_str(args['text']) ?? '');
         await doc.save(outPath);
-        await _publishIfNeeded(outPath);
+
         return {'ok': true, 'action': 'create', 'saved_path': outPath};
       } finally {
         doc.close();
@@ -1607,6 +1802,31 @@ class DocHelperTools {
 
     final doc = await TextCore.open(path);
     try {
+      if ((await doc.infoAsync()).decodeErrors != 0) {
+        throw const _ToolProblem(
+          'Choose the original encoding in the text editor to avoid losing unreadable bytes.',
+        );
+      }
+      Future<String> save() async {
+        final info = await doc.infoAsync(withStats: true);
+        final convert = (info.unmappable ?? 0) != 0;
+        if (convert) await doc.setFormatAsync(encoding: 'UTF-8');
+        final target = convert
+            ? await _newDocPath(
+                DocKind.titleOf(documentDisplayName(path)),
+                DocKind.extensionOf(path),
+              )
+            : await DocumentSaveService.workingPathFor(path);
+        final destination = await request!.approve(
+          target,
+          summary: convert
+              ? 'These characters need a separate UTF-8 copy. The original will be kept.'
+              : null,
+        );
+        await doc.save(destination);
+        return destination;
+      }
+
       switch (action) {
         case 'replace_all':
           final count = await doc.replaceAllAsync(
@@ -1614,27 +1834,21 @@ class DocHelperTools {
             _str(args['replace']) ?? '',
             matchCase: _bool(args['match_case']),
           );
-          await doc.save(path);
-          await _publishIfNeeded(path);
           return {
             'ok': true,
             'action': 'replace_all',
             'replacements': count,
-            'saved_path': path,
+            'saved_path': await save(),
           };
 
         case 'set_text':
           await doc.setTextAsync(_str(args['text']) ?? '');
-          await doc.save(path);
-          await _publishIfNeeded(path);
-          return {'ok': true, 'action': 'set_text', 'saved_path': path};
+          return {'ok': true, 'action': 'set_text', 'saved_path': await save()};
 
         case 'append':
           final current = await doc.textAsync();
           await doc.setTextAsync('$current${_str(args['text']) ?? ''}');
-          await doc.save(path);
-          await _publishIfNeeded(path);
-          return {'ok': true, 'action': 'append', 'saved_path': path};
+          return {'ok': true, 'action': 'append', 'saved_path': await save()};
 
         case 'format_json':
           final current = await doc.textAsync();
@@ -1644,9 +1858,11 @@ class DocHelperTools {
             indent: indent,
           );
           await doc.setTextAsync(formatted);
-          await doc.save(path);
-          await _publishIfNeeded(path);
-          return {'ok': true, 'action': 'format_json', 'saved_path': path};
+          return {
+            'ok': true,
+            'action': 'format_json',
+            'saved_path': await save(),
+          };
 
         default:
           return {'ok': false, 'error': 'Unknown text_edit action: $action'};
@@ -1681,7 +1897,7 @@ class DocHelperTools {
         };
       }
       final saved = await PdfCoreService.merge(paths, fileName: outName);
-      await _publishIfNeeded(saved);
+
       return {'ok': true, 'action': 'merge', 'saved_path': saved};
     }
 
@@ -1699,7 +1915,7 @@ class DocHelperTools {
           password: activePassword,
           fileName: outName,
         );
-        await _publishIfNeeded(saved);
+
         return {'ok': true, 'action': 'extract_pages', 'saved_path': saved};
 
       case 'delete_pages':
@@ -1709,7 +1925,7 @@ class DocHelperTools {
           pages,
           password: activePassword,
         );
-        await _publishIfNeeded(saved);
+
         return {'ok': true, 'action': 'delete_pages', 'saved_path': saved};
 
       case 'rotate_pages':
@@ -1721,7 +1937,7 @@ class DocHelperTools {
           pages: pages,
           password: activePassword,
         );
-        await _publishIfNeeded(saved);
+
         return {'ok': true, 'action': 'rotate_pages', 'saved_path': saved};
 
       case 'reorder_pages':
@@ -1731,7 +1947,7 @@ class DocHelperTools {
           order,
           password: activePassword,
         );
-        await _publishIfNeeded(saved);
+
         return {'ok': true, 'action': 'reorder_pages', 'saved_path': saved};
 
       case 'compress':
@@ -1746,7 +1962,7 @@ class DocHelperTools {
           password: activePassword,
           fileName: outName,
         );
-        await _publishIfNeeded(saved);
+
         return {
           'ok': true,
           'action': 'compress',
@@ -1765,7 +1981,7 @@ class DocHelperTools {
           ),
           password: activePassword,
         );
-        await _publishIfNeeded(saved);
+
         return {'ok': true, 'action': 'set_metadata', 'saved_path': saved};
 
       case 'protect':
@@ -1779,7 +1995,7 @@ class DocHelperTools {
           password: activePassword,
           fileName: outName,
         );
-        await _publishIfNeeded(saved);
+
         return {'ok': true, 'action': 'protect', 'saved_path': saved};
 
       default:
@@ -1814,11 +2030,10 @@ class DocHelperTools {
       }
       final outName = _str(args['output_name']) ?? 'archive';
       final outPath = await _newDocPath(outName, 'zip');
-      final packed = await ArchiveCore.createAsync(
-        [for (final p in paths) ArchiveSource(p)],
-        outPath,
-      );
-      await _publishIfNeeded(outPath);
+      final packed = await ArchiveCore.createAsync([
+        for (final p in paths) ArchiveSource(p),
+      ], outPath);
+
       return {
         'ok': true,
         'action': 'create_zip',
@@ -1834,7 +2049,7 @@ class DocHelperTools {
       }
       final docs = await getApplicationDocumentsDirectory();
       final folderName = sanitizeFileName(
-        _str(args['output_name']) ?? DocKind.titleOf(path),
+        _str(args['output_name']) ?? DocKind.titleOf(documentDisplayName(path)),
       );
       final outDir = Directory(
         '${docs.path}/Extracted/${folderName.isEmpty ? 'archive' : folderName}',
@@ -1842,7 +2057,12 @@ class DocHelperTools {
       await outDir.create(recursive: true);
       final res = await ArchiveCore.extractAllAsync(path, outDir.path);
       return {
-        'ok': true,
+        'ok': res.written.isNotEmpty || res.skipped.isEmpty,
+        if (res.skipped.isNotEmpty) ...{
+          'partial': res.written.isNotEmpty,
+          if (res.written.isEmpty) 'error': 'No files could be extracted.',
+          'warnings': [for (final item in res.skipped.take(10)) item.reason],
+        },
         'action': 'extract_all',
         'written_count': res.written.length,
         'skipped_count': res.skipped.length,
@@ -1856,5 +2076,46 @@ class DocHelperTools {
 
 extension _FirstOrNull<T> on Iterable<T> {
   T? get firstOrNull => isEmpty ? null : first;
-  T? get lastOrNull => isEmpty ? null : last;
+}
+
+/// A continuation points to a block or window, an item in it, and the
+/// next UTF-16 offset. Never cut a surrogate pair at the character budget.
+class _ReadPage {
+  _ReadPage(Object? cursor, this.remaining) {
+    if (cursor == null) return;
+    final parts = cursor.toString().split(':').map(int.tryParse).toList();
+    if (parts.length != 3 ||
+        parts.any((v) => v == null || v < 0 || v > 0x7fffffff)) {
+      throw const _ToolProblem('Invalid continuation cursor.');
+    }
+    start = parts[0]!;
+    item = parts[1]!;
+    offset = parts[2]!;
+  }
+  int remaining;
+  int start = 0;
+  int item = 0;
+  int offset = 0;
+  String? _next;
+  bool get full => _next != null;
+  Map<String, dynamic> get status => {
+    'truncated': full,
+    if (full) 'next_cursor': _next,
+  };
+
+  void more(int index) => _next = '$index:0:0';
+
+  String take(String value, int index, {int item = 0}) {
+    final begin = index == start && item == this.item ? offset : 0;
+    if (begin > value.length) {
+      throw const _ToolProblem('The document changed. Restart the read.');
+    }
+    var end = (begin + remaining).clamp(begin, value.length);
+    if (end < value.length) {
+      if (end > begin && (value.codeUnitAt(end - 1) & 0xfc00) == 0xd800) end--;
+      _next = '$index:$item:$end';
+    }
+    remaining -= end - begin;
+    return value.substring(begin, end);
+  }
 }

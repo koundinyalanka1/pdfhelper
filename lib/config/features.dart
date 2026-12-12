@@ -10,15 +10,7 @@ class Features {
   /// The on-device AI tools: "Ask AI" (summarise and question a document) and
   /// the local model manager.
   ///
-  /// **Hidden for now — planned for a future update.** Everything behind it
-  /// is complete: [AiService], the extractive model, the document index and
-  /// both screens. What is not settled is the shipping side of it — which
-  /// models to offer, their download size, and how the first-run experience
-  /// should read — so the entry points are hidden until that is decided
-  /// rather than shipping a half-answered feature.
-  ///
-  /// Set to `true` to restore it. The entry points are in
-  /// `tools_screen.dart`, `library_screen.dart` and `pdf_viewer_screen.dart`;
-  /// each is guarded by this flag and nothing else.
+  /// Enabled for document and standalone chats. Existing files require
+  /// a reviewed tool request before the assistant can save edits.
   static const bool ai = true;
 }

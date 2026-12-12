@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import '../models/doc_kind.dart';
 import '../services/pdf_core_service.dart';
@@ -24,6 +25,7 @@ class AiToolRecord {
   bool? ok;
   String summary;
   String? savedPath;
+  bool retryPublication = false;
 }
 
 /// One turn in an AI conversation (general assistant or document-scoped).
@@ -59,7 +61,23 @@ class AiService {
   LocalAiModel? _model;
   AiDocumentIndex? _index;
   String? _indexedPath;
+  String? _indexedCanonical;
   String _indexedPassword = '';
+  (int, DateTime, DateTime)? _revision;
+  int _generation = 0;
+
+  Future<(int, DateTime, DateTime)> _fileRevision(String path) async {
+    final stat = await File(path).stat();
+    if (stat.type != FileSystemEntityType.file) {
+      throw AiException('The document is no longer available.');
+    }
+    return (stat.size, stat.modified, stat.changed);
+  }
+
+  Future<AiDocumentIndex?> _currentIndex() async {
+    final path = _indexedPath;
+    return path == null ? null : openDocument(path, password: _indexedPassword);
+  }
 
   LocalAiModel get model => _model ?? ExtractiveModel();
   AiDocumentIndex? get index => _index;
@@ -90,7 +108,14 @@ class AiService {
     bool force = false,
     void Function(String stage)? onProgress,
   }) async {
-    if (!force && _indexedPath == path && _index != null) return _index!;
+    final generation = ++_generation;
+    final canonical = await File(path).resolveSymbolicLinks();
+    final revision = await _fileRevision(path);
+    if (generation != _generation) throw AiException('The active document changed.');
+    if (!force && _indexedPath == path && _indexedPassword == password &&
+        _indexedCanonical == canonical && _revision == revision && _index != null) {
+      return _index!;
+    }
 
     final kind = DocKind.ofPath(path);
     if (kind == DocKind.pdf && !PdfCoreService.isAvailable) {
@@ -107,19 +132,25 @@ class AiService {
     onProgress?.call('Indexing ${index.chunks.length} passages…');
     await index.buildEmbeddings(model);
 
-    if (model is ToolCapableAiModel) {
-      await model.resetChat();
+    if (generation != _generation) throw AiException('The active document changed.');
+    if (model is ToolCapableAiModel) await model.resetChat();
+    if (await _fileRevision(path) != revision || generation != _generation) {
+      throw AiException('The document changed during indexing. Please reopen it.');
     }
-
+    _revision = revision;
     _index = index;
     _indexedPath = path;
+    _indexedCanonical = canonical;
     _indexedPassword = password;
     return index;
   }
 
   void closeDocument() {
+    _generation++;
+    _revision = null;
     _index = null;
     _indexedPath = null;
+    _indexedCanonical = null;
     _indexedPassword = '';
     final m = _model;
     if (m is ToolCapableAiModel) {
@@ -161,7 +192,14 @@ class AiService {
     Future<void>? cancelled,
     void Function(List<String> citations)? onCitations,
     void Function(AiToolRecord tool)? onToolUpdate,
+    ConfirmDocumentChange? confirmEdit,
+    String saveLocation = 'Downloads',
   }) async* {
+    var stopped = false;
+    cancelled?.then((_) => stopped = true);
+    await _currentIndex();
+    final turn = _generation;
+    bool current() => !stopped && _generation == turn;
     final active = await ensureModel();
     if (active is ToolCapableAiModel) {
       final tools = DocHelperTools.declarations(
@@ -177,15 +215,26 @@ class AiService {
         tools: tools,
         cancelled: cancelled,
         onToolCall: (name, args) async {
+          if (!current()) return {'ok': false, 'error': 'Chat closed.'};
           final record = AiToolRecord(name: name, args: args);
           onToolUpdate?.call(record);
           final res = await DocHelperTools.execute(
             name,
             args,
             allowWebSearch: enableWebSearch,
+            confirmEdit: confirmEdit,
+            isCurrent: current,
+            saveLocation: saveLocation,
             activeDocumentPath: _indexedPath,
             activePassword: _indexedPassword,
           );
+          if (res['local_saved'] == true && current() && _indexedCanonical != null &&
+              res['saved_path'] == _indexedCanonical) {
+            // Rebuild on the next retrieval, after the current tool turn.
+            _revision = null;
+            _index = null;
+          }
+          record.retryPublication = res['publication'] == 'failed';
           record.ok = res['ok'] == true;
           record.summary = _summarizeToolResult(name, res);
           if (res['saved_path'] is String) {
@@ -259,7 +308,7 @@ class AiService {
     Future<void>? cancelled,
     void Function(List<String> citations)? onCitations,
   }) async* {
-    final index = _index;
+    final index = await _currentIndex();
     if (index == null) {
       throw AiException('Open a document before asking a question.');
     }
@@ -268,7 +317,7 @@ class AiService {
     final hits = await index.search(question, limit: maxPassages, model: model);
     if (hits.isEmpty) {
       onCitations?.call(const []);
-      yield 'I could not find anything about that in this document.';
+      yield index.coverageWarning ?? 'I could not find anything about that in this document.';
       return;
     }
     onCitations?.call(hits.map((h) => h.chunk.citation).toList());
@@ -282,6 +331,7 @@ class AiService {
     );
 
     final buffer = StringBuffer();
+    if (index.coverageWarning != null) buffer.writeln('${index.coverageWarning}\n');
     await for (final token in model.generate(
       prompt,
       maxTokens: 512,
@@ -298,7 +348,7 @@ class AiService {
     Future<void>? cancelled,
     void Function(List<String> citations)? onCitations,
   }) async* {
-    final index = _index;
+    final index = await _currentIndex();
     if (index == null) {
       throw AiException('Open a document before summarizing it.');
     }
@@ -326,6 +376,7 @@ class AiService {
           );
 
     final buffer = StringBuffer();
+    if (index.coverageWarning != null) buffer.writeln('${index.coverageWarning}\n');
     await for (final token in model.generate(
       prompt,
       maxTokens: 600,
@@ -365,6 +416,8 @@ class AiService {
         'When the user refers to "this document" or "this file", use this path.',
       );
     }
+    final warning = _index?.coverageWarning;
+    if (warning != null) buf.write('\nReport this limitation when answering: $warning.');
     if (!enableWebSearch) {
       buf.write('\nWeb search is currently disabled (offline mode).');
     }
@@ -375,6 +428,10 @@ class AiService {
     if (res['ok'] != true) {
       return '${res['error'] ?? 'failed'}';
     }
+    if (res['partial'] == true) {
+      return 'Extracted ${res["written_count"]}, skipped ${res["skipped_count"]}';
+    }
+    if (res['public_path'] is String) return 'Saved to ${res["public_path"]}';
     if (res['saved_path'] is String) {
       return 'saved ${(res['saved_path'] as String).split(RegExp(r'[/\\]')).last}';
     }

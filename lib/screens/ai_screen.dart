@@ -2,6 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
+
+import '../ai/doc_tools.dart';
 
 import '../ai/ai_model.dart';
 import '../ai/ai_service.dart';
@@ -60,7 +63,7 @@ class _AiScreenState extends State<AiScreen> {
 
   @override
   void dispose() {
-    _cancel?.complete();
+    _stop();
     _controller.dispose();
     _scrollController.dispose();
     AiService.instance.closeDocument();
@@ -137,6 +140,29 @@ class _AiScreenState extends State<AiScreen> {
         stream = AiService.instance.sendMessage(
           trimmed,
           enableWebSearch: _webSearchEnabled,
+          saveLocation: context.read<ThemeProvider>().saveLocation,
+          confirmEdit: (change) async {
+            if (!mounted || cancel.isCompleted) return false;
+            final approved = await showDialog<bool>(
+              context: context,
+              builder: (ctx) => AlertDialog(
+                title: Text(change.createsCopy ? 'Save a copy?' : 'Change this file?'),
+                content: SingleChildScrollView(
+                  child: SelectableText([
+                    change.path,
+                    if (change.createsCopy) 'New file\n${change.destination}',
+                    change.action.replaceAll('_', ' '),
+                    change.details,
+                  ].join('\n\n')),
+                ),
+                actions: [
+                  TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+                  FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Apply changes')),
+                ],
+              ),
+            );
+            return mounted && !cancel.isCompleted && approved == true;
+          },
           cancelled: cancel.future,
           onCitations: (c) => answer.citations = c,
           onToolUpdate: (tool) {
@@ -572,6 +598,28 @@ class _AiScreenState extends State<AiScreen> {
         ],
       ),
     );
+    if (tool.retryPublication && tool.savedPath != null) {
+      return TextButton.icon(
+        icon: const Icon(Icons.refresh),
+        label: const Text('Saved locally · Retry public copy'),
+        onPressed: () async {
+          setState(() {
+            tool.retryPublication = false;
+            tool.ok = null;
+            tool.summary = 'Saving public copy…';
+          });
+          final result = await DocHelperTools.publishSavedFile(
+            tool.savedPath!, context.read<ThemeProvider>().saveLocation,
+          );
+          if (!mounted) return;
+          setState(() {
+            tool.ok = result['ok'] == true;
+            tool.retryPublication = tool.ok != true;
+            tool.summary = (result['message'] ?? result['error']).toString();
+          });
+        },
+      );
+    }
     if (savedPath == null || savedPath.isEmpty) return pill;
     return Material(
       color: Colors.transparent,

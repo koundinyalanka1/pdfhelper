@@ -7,11 +7,9 @@ who does real office work on a phone instead of a laptop.
 This file is the plan and the progress record. It is updated as work lands.
 See the [progress log](#progress-log) at the end.
 
-Last updated: 2026-10-19 (phases 0-9 done; phase 10's first wave
-committed, waves 2 and 3 and the release configuration done in the
-working tree and not yet committed, as planned in
-[docs/PHASE10_PLAN.md](docs/PHASE10_PLAN.md)). Start with
-[docs/HANDOFF.md](docs/HANDOFF.md).
+Updated 2026-12-12. The document safety work covers the app, the six
+engines and the shared save path. See [docs/HANDOFF.md](docs/HANDOFF.md)
+for the latest checks and the remaining Android release work.
 
 ## 1. What "done" looks like
 
@@ -1480,7 +1478,20 @@ match:
   2026-10-13, before phase 8 and wave 1; the per-format engines' Android
   binaries are git-ignored and must be rebuilt before an APK.
 
+- **2026-12-12.** Protected CSV and TSV records and offered XLSX copies
+  for workbook edits. Assistant edits validate fields and filenames, preview
+  the change, check the source revision, and keep publication retries separate.
+  Document reads use exact PDF pages and continuation cursors. Backup names
+  now distinguish sources. Word append and replacement preserve surrounding
+  content, slide duplicates carry their notes, text matches handle overlaps,
+  ZIP creation resolves conflicting folders, and PDF fixtures retain their bytes.
+  Android build checks now cover lockfiles and packaged native symbols.
+
 ## Next steps (for the next session)
+
+Run the Android editor and PDF integration suites on a 16 KB emulator, exercise
+public storage and the on-device model, then use the [release checks](README.md#validation-and-release).
+The phase 10 list below records the earlier work and its original verification plan.
 
 Phase 10, in the order of [docs/PHASE10_PLAN.md](docs/PHASE10_PLAN.md).
 Each batch names its files, items, sizes and how to verify it. A batch is

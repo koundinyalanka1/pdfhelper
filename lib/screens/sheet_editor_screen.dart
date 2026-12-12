@@ -123,7 +123,9 @@ class _SheetEditorScreenState extends State<SheetEditorScreen> {
 
   AppColors _colors = AppColors(false);
 
-  String get _name => widget.title ?? documentDisplayName(widget.path);
+  String get _name => _convertedPath == null
+      ? widget.title ?? documentDisplayName(widget.path)
+      : documentDisplayName(_workingPath);
   int get _sheet => _info?.active ?? 0;
 
   @override
@@ -218,7 +220,7 @@ class _SheetEditorScreenState extends State<SheetEditorScreen> {
   void _startDraft(DraftRecovery? found, bool restored) {
     final format = _saveFormat.code;
     _draft = EditorDraft.start(
-      path: widget.path,
+      path: _workingPath,
       kind: DocKind.sheet,
       format: format,
       found: found,
@@ -1339,7 +1341,7 @@ class _SheetEditorScreenState extends State<SheetEditorScreen> {
         final name = await _askText('Rename sheet', sheet.name);
         if (name != null && name != sheet.name) _apply({'op': 'renameSheet', 'sheet': index, 'name': name});
       case 'duplicate':
-        _apply({'op': 'duplicateSheet', 'sheet': index});
+        if (await _ensureWorkbook()) _apply({'op': 'duplicateSheet', 'sheet': index});
       case 'left':
         _apply({'op': 'moveSheet', 'sheet': index, 'to': index - 1});
       case 'right':
@@ -1404,7 +1406,9 @@ class _SheetEditorScreenState extends State<SheetEditorScreen> {
 
   /// The format saving writes: the file's own, or for one saved as a new
   /// file, the engine's choice ([WorkbookInfo.saveFormat]).
-  SheetFormat get _saveFormat => _savesAsNewFile
+  SheetFormat get _saveFormat => _needsWorkbookCopy
+      ? SheetFormat.xlsx
+      : _savesAsNewFile
       ? _info?.saveFormat ?? SheetFormat.xlsx
       : SheetFormat.forName(_workingPath) ?? SheetFormat.xlsx;
 
@@ -1415,6 +1419,7 @@ class _SheetEditorScreenState extends State<SheetEditorScreen> {
   /// spreadsheets (`.fods`) packaged ones (`.ods`). Files with those names
   /// are never written to, whatever the engine found in them.
   bool get _savesAsNewFile =>
+      _needsWorkbookCopy ||
       const {'xls', 'xlt', 'et', 'ett', 'fods'}.contains(DocKind.extensionOf(_workingPath)) ||
       !(_info?.writesBack ?? true) ||
       (_openedFromDraft &&
@@ -1424,6 +1429,36 @@ class _SheetEditorScreenState extends State<SheetEditorScreen> {
   /// Opened from a recovery copy, which is always a format the engine
   /// writes: whether the original can be written back goes by its name.
   bool _openedFromDraft = false;
+
+  bool get _delimited => const {'csv', 'tsv'}.contains(DocKind.extensionOf(_workingPath));
+  bool _convertToWorkbook = false;
+  bool get _needsWorkbookCopy =>
+      _delimited && (_convertToWorkbook || (_info?.sheets.length ?? 0) > 1);
+
+  // Convert before the structural edit, so autosaves and recovery also
+  // use a multi-sheet format. Cancellation never touches the source.
+  Future<bool> _ensureWorkbook() async {
+    if (!mounted || _saving || _busy) return false;
+    if (!_delimited) return true;
+    final convert = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Create an Excel copy?'),
+        content: const Text('CSV and TSV can hold only one sheet. Continue in a new XLSX file and keep the original unchanged.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Create copy')),
+        ],
+      ),
+    );
+    if (convert != true || !mounted) return false;
+    _convertToWorkbook = true;
+    try {
+      return await _save() && mounted && !_delimited;
+    } finally {
+      _convertToWorkbook = false;
+    }
+  }
 
   String? _convertedPath;
 
@@ -1446,7 +1481,14 @@ class _SheetEditorScreenState extends State<SheetEditorScreen> {
     final location = context.read<ThemeProvider>().saveLocation;
     setState(() => _saving = true);
     try {
-      return await _draft.save(() => _saveNow(location));
+      final converting = _needsWorkbookCopy;
+      final saved = await _draft.save(() => _saveNow(location));
+      if (mounted && saved && converting) {
+        _draft.close();
+        _openedFromDraft = false;
+        _startDraft(null, false);
+      }
+      return saved;
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -1457,11 +1499,12 @@ class _SheetEditorScreenState extends State<SheetEditorScreen> {
     if (book == null) return false;
     try {
       final target = _savesAsNewFile
-          ? _convertedPath ??= await _newCopyPath()
+          ? _convertedPath ?? await _newCopyPath()
           : _neverSaved
           ? _workingPath
           : await DocumentSaveService.workingPathFor(_workingPath);
       final warnings = await book.save(target, SheetFormat.forName(target) ?? SheetFormat.xlsx);
+      if (_savesAsNewFile) _convertedPath = target;
       _neverSaved = false;
       _restored = false;
       if (target != _workingPath) _workingPath = target;
@@ -1516,6 +1559,7 @@ class _SheetEditorScreenState extends State<SheetEditorScreen> {
   }
 
   Future<void> _saveCopyAs() async {
+    _commit(move: false);
     final code = await _menu<String>('Save a copy as', [
       ('xlsx', Icons.table_chart_rounded, 'Excel workbook (.xlsx)'),
       ('ods', Icons.table_chart_outlined, 'OpenDocument spreadsheet (.ods)'),
@@ -1949,7 +1993,8 @@ class _SheetEditorScreenState extends State<SheetEditorScreen> {
             IconButton(
               tooltip: 'Add sheet',
               icon: const Icon(Icons.add_rounded),
-              onPressed: () {
+              onPressed: _saving || _busy ? null : () async {
+                if (!await _ensureWorkbook() || !mounted) return;
                 _apply({'op': 'addSheet', 'name': null, 'at': null});
                 setState(() {});
               },

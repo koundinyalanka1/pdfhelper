@@ -1,5 +1,31 @@
 # Hand-off: where DocHelper stands and how to carry on
 
+## Current status, 12 December 2026
+
+Start with [AGENTS.md](../AGENTS.md), [PLAN.md](../PLAN.md) and the
+[release steps](../README.md#validation-and-release). The October notes
+below are historical. Their working tree and release status have changed.
+
+- The assistant is enabled. A change to an existing file requires a preview
+  and a current source revision. A failed public copy can be retried separately.
+  Use a full path for ambiguous names and a sheet index for workbook edits.
+- Adding or duplicating a sheet in a delimited file now offers an XLSX copy.
+  A lossy CSV or TSV save is refused. For unrepresentable text, the assistant
+  offers a UTF-8 copy. The Backups screen lists old backups alongside new
+  ones that distinguish identically named files by source.
+- Use the pinned engines together with the shared crates. Rebuild the host
+  libraries and all five non-PDF Android libraries after the shared changes.
+  PDF changes here affect test fixtures and the test runner only.
+- Linux verification covered the shared and engine Rust suites, Flutter
+  plugin tests, targeted app tests, and the editor workflow with host libraries.
+  The debug APK passed symbol, ZIP and 16 KB ELF checks. The local host lacked
+  Carlito. Install fonts-crosextra-carlito to exercise its font-specific checks.
+- Device work remains. Run both integration suites on a 16 KB Android system,
+  verify failed publication and retry on real storage, and try the model on a
+  real document. Rebuild all six engines before signing a release.
+
+## October 2026 hand-off
+
 Written 2026-10-18 at the end of the session that finished phase 10's
 first wave; brought up to date on 2026-10-19 by the Windows session that
 finished waves 2 and 3 in the working tree (see "Uncommitted work in this
@@ -273,7 +299,7 @@ screens, `test/accessibility/` (including the new editor set at every
 text scale and theme), drafts, backups, engine backups and Firebase
 exit reports. A Linux or Mac run of the full suite is still owed.
 
-## Uncommitted work in this checkout
+## Work pending in the October checkout
 
 The owner asked for nothing to be committed. The working tree of the app,
 `packages/doc_common` and five engine submodules (text, sheet, word,

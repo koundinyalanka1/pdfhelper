@@ -27,6 +27,7 @@ class AiDocumentIndex {
     this._docFreq,
     this._avgLength, {
     required this.kind,
+    this.coverageWarning,
   });
 
   /// Build an index from a PDF. Throws [AiException] if there is no text layer.
@@ -71,6 +72,7 @@ class AiDocumentIndex {
     final title = documentDisplayName(path);
     final chunks = <AiChunk>[];
     var sectionCount = 1;
+    String? warning;
 
     switch (kind) {
       case DocKind.word:
@@ -95,32 +97,44 @@ class AiDocumentIndex {
           final info = book.info();
           sectionCount = math.max(1, info.sheets.length);
           var id = 0;
+          // Keep sparse sheets and very large workbooks bounded. Every
+          // request can still be continued with read_document cursors.
+          var remaining = 250000;
+          var windows = 256;
+          sheets:
           for (var s = 0; s < info.sheets.length; s++) {
             final sheet = info.sheets[s];
             final used = sheet.used;
             if (used == null) continue;
-            final r1 = math.min(used.r1, used.r0 + 200);
-            final c1 = math.min(used.c1, used.c0 + 25);
-            final win = book.window(s, used.r0, used.c0, r1, c1);
-            final byRow = <int, List<GridCell>>{};
-            for (final c in win.cells) {
-              (byRow[c.row] ??= []).add(c);
-            }
-            final rows = byRow.keys.toList()..sort();
-            final buf = StringBuffer('Sheet "${sheet.name}":\n');
-            for (final r in rows) {
-              final rowCells = byRow[r]!..sort((a, b) => a.col.compareTo(b.col));
-              buf.writeln(
-                rowCells.map((c) => '${cellName(c.row, c.col)}=${c.text}').join(' | '),
-              );
-            }
-            for (final part in _splitText(buf.toString(), maxChars, overlap)) {
-              chunks.add(AiChunk(
-                id: id++,
-                pageStart: s,
-                pageEnd: s,
-                text: part,
-              ));
+            for (var row = used.r0; row <= used.r1; row += 128) {
+              for (var col = used.c0; col <= used.c1; col += 32) {
+                final partial = 'Only part of this workbook was indexed. '
+                    'Coverage stops in "${sheet.name}" at the window starting at ${cellName(row, col)}.';
+                if (windows-- <= 0 || remaining <= 0) {
+                  warning = partial;
+                  break sheets;
+                }
+                final win = book.window(s, row, col, math.min(row + 127, used.r1), math.min(col + 31, used.c1));
+                final buf = StringBuffer('Sheet "${sheet.name}":\n');
+                for (final cell in win.cells) {
+                  final field = '${cellName(cell.row, cell.col)}=${cell.text}\n';
+                  if (field.length > remaining) {
+                    buf.write(field.substring(0, remaining));
+                    remaining = 0;
+                    warning = partial;
+                    break;
+                  }
+                  remaining -= field.length;
+                  buf.write(field);
+                }
+                if (win.cells.isNotEmpty) {
+                  for (final part in _splitText(buf.toString(), maxChars, overlap)) {
+                    chunks.add(AiChunk(id: id++, pageStart: s, pageEnd: s, text: part));
+                  }
+                }
+                if (warning != null) break sheets;
+                await Future<void>.delayed(Duration.zero);
+              }
             }
           }
         } finally {
@@ -186,6 +200,9 @@ class AiDocumentIndex {
           throw AiException('Native Archive engine is not available.');
         }
         final listing = await ArchiveCore.listAsync(path);
+        if (listing.entries.length > 200) {
+          warning = 'Only the first 200 archive entries were indexed.';
+        }
         final lines = [
           'Archive (${listing.format.label}, ${listing.entries.length} entries):',
           for (final e in listing.entries.take(200))
@@ -217,7 +234,7 @@ class AiDocumentIndex {
       pages: [for (final c in chunks) c.text],
       chunks: chunks,
     );
-    return _index(export, kind);
+    return _index(export, kind, warning);
   }
 
   static List<AiChunk> _chunkPlainText(
@@ -257,7 +274,7 @@ class AiDocumentIndex {
     return out;
   }
 
-  static AiDocumentIndex _index(AiExport export, DocKind kind) {
+  static AiDocumentIndex _index(AiExport export, DocKind kind, [String? warning]) {
     final docFreq = <String, int>{};
     var totalLength = 0;
     for (final chunk in export.chunks) {
@@ -268,10 +285,11 @@ class AiDocumentIndex {
       }
     }
     final avg = export.chunks.isEmpty ? 1.0 : totalLength / export.chunks.length;
-    return AiDocumentIndex._(export, docFreq, avg, kind: kind);
+    return AiDocumentIndex._(export, docFreq, avg, kind: kind, coverageWarning: warning);
   }
 
   final AiExport export;
+  final String? coverageWarning;
   final DocKind kind;
   final Map<String, int> _docFreq;
   final double _avgLength;

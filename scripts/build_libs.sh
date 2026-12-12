@@ -318,13 +318,12 @@ set_profile() {
 }
 
 build_android() {
-  local kind="$1" dir extra=""
+  local kind="$1" dir
   dir="$(package_dir "$kind")"
   set_profile "$kind"
-  if [[ "$kind" == "pdf" ]]; then extra="--locked"; fi
   echo "==> $kind: Android (arm64-v8a, armeabi-v7a, x86_64)"
   (cd "$dir/rust" && cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 \
-     -o "$dir/android/src/main/jniLibs" build $extra -p "${kind}_ffi" $KIND_FLAG)
+     -o "$dir/android/src/main/jniLibs" build --locked -p "${kind}_ffi" $KIND_FLAG)
   find "$dir/android/src/main/jniLibs" -name "lib${kind}_ffi.so" -exec ls -lh {} \;
 }
 
@@ -397,6 +396,9 @@ test_one() {
   case "$1" in
     doc_common)
       echo "==> shared crates (packages/doc_common)"
+      if [[ ! -f /usr/share/fonts/truetype/crosextra/Carlito-Regular.ttf ]]; then
+        echo "SKIP: Carlito font metrics, layout and PDF embedding checks (install fonts-crosextra-carlito to run)." >&2
+      fi
       (cd "$PACKAGES/doc_common" && cargo test --quiet) ;;
     pdf)
       echo "==> pdf"

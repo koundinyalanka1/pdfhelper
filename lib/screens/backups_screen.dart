@@ -165,7 +165,10 @@ class _BackupsScreenState extends State<BackupsScreen> {
         overflow: TextOverflow.ellipsis,
       ),
       subtitle: Text(
-        'Replaced ${_when(backup.modified)} · ${_size(backup.size)}',
+        [
+          if (backup.folder?.isNotEmpty == true) backup.folder!,
+          'Replaced ${_when(backup.modified)} · ${_size(backup.size)}',
+        ].join(' · '),
         style: TextStyle(color: _colors.textSecondary),
       ),
       onTap: kind.canOpen && DocKind.canOpenPath(backup.name)

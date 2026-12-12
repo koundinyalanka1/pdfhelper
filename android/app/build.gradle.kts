@@ -162,7 +162,12 @@ val verifyEngines by tasks.registering {
         val sharedNewest = newestSource(shared)
         for (engine in listOf("text", "sheet", "word", "slide", "archive")) {
             val pkg = rootProject.file("../packages/flutter_${engine}_core")
-            val newest = maxOf(newestSource(pkg.resolve("rust/crates")), sharedNewest)
+            val newest = maxOf(
+                newestSource(pkg.resolve("rust/crates")), sharedNewest,
+                pkg.resolve("rust/Cargo.toml").lastModified(),
+                pkg.resolve("rust/Cargo.lock").lastModified(),
+                shared.parentFile.resolve("Cargo.toml").lastModified(),
+            )
             for (abi in listOf("arm64-v8a", "armeabi-v7a", "x86_64")) {
                 val lib = pkg.resolve("android/src/main/jniLibs/$abi/lib${engine}_ffi.so")
                 check(lib.isFile) {

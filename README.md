@@ -9,8 +9,9 @@ with its own engine library. [PLAN.md](PLAN.md) is the plan and the progress
 record for that work.
 
 The current release scope is **Android**. Ads and release crash reporting use
-network services; Ask AI is hidden and is not a shipped feature. iOS is
-deferred.
+network services. Ask AI is enabled. Document processing runs locally,
+and model downloads and optional web search use the network. The assistant
+asks for confirmation before saving edits to an existing document. iOS is deferred.
 
 Start with the [documentation index](docs/README.md):
 
@@ -38,8 +39,8 @@ Start with the [documentation index](docs/README.md):
 Four tabs—Files, Tools, Scan and Settings—provide the main navigation. Tools
 reuse a selected working document. Android offers one **Open with** entry for
 PDFs and text files; external launches go directly to the right screen. Word,
-Excel and PowerPoint files are listed and can be handed to another app until
-their editors arrive (see [PLAN.md](PLAN.md)).
+Excel and PowerPoint files open in their respective editors. Adding a sheet
+to a CSV or TSV offers to create an XLSX copy and preserves the original.
 
 Files search matches names and folders, not PDF contents; the viewer's find
 searches the open document's text. Last-read restoration, interactive form
@@ -161,7 +162,7 @@ flutter run -d <device-id>
 | `lib/services/pdf_library_service.dart`, `public_pdf_save_service.dart` | Discovery, linked document records and public-copy lifecycle |
 | `lib/services/scan_image_store.dart` | Owned scan temporary files and cleanup |
 | `lib/providers`, `lib/models` | Preferences, themes and UI/document models |
-| `lib/ai`, `lib/config/features.dart` | Hidden AI implementation and feature gate |
+| `lib/ai`, `lib/config/features.dart` | On-device assistant, document tools and feature gate |
 | `android/app/src/main/kotlin` | Incoming PDF URI handling, storage access and public exports |
 | `packages/flutter_pdf_core/rust/crates` | `pdf_core`, `pdf_ops`, `pdf_text`, `pdf_render`, `pdf_ai`, `pdf_ffi` |
 | `packages/doc_common` | Shared Rust crates for every engine: `doc_zip`, `doc_xml`, `doc_encoding`, `doc_ffi` |
@@ -197,17 +198,31 @@ and current audit for configuration and release-account checks.
 
 ## Validation and release
 
-Run host checks against rebuilt native libraries:
+Use a clean checkout with the pinned submodules. Set `ANDROID_NDK_HOME` to
+the installed NDK directory and `ANDROID_DEVICE_ID` to an ID shown by
+`flutter devices`. Build the host libraries and rerun the affected
+tests before building the Android bundle. Include the PDF engine for a
+release, even though development builds can use its checked-in libraries.
 
 ```bash
-bash scripts/build_libs.sh test --with-pdf   # doc_common, every engine and the PDF engine
-flutter analyze
+bash scripts/build_libs.sh host --with-pdf
+bash scripts/build_libs.sh test --with-pdf --jobs 1
+flutter analyze --no-fatal-infos
 eval "$(bash scripts/build_libs.sh env)"   # *_CORE_LIB_PATH for every engine
-flutter test
-flutter test integration_test -d <android-device-id>
+flutter test test/ai/document_safety_test.dart test/ai/doc_tools_and_ai_test.dart
+bash scripts/build_libs.sh android --with-pdf
+flutter test integration_test -d "$ANDROID_DEVICE_ID"
 flutter build appbundle --release
-python3 scripts/check_android_native.py build/app/outputs/bundle/release/app-release.aab
+python3 scripts/check_android_native.py build/app/outputs/bundle/release/app-release.aab \
+  --manifest build/native-engines.json
 ```
+
+Keep the manifest with the build. It records the checkout revisions, whether local
+sources changed, lockfile and binding digests, tool versions, packaged engine
+hashes and bundle hash. The check compares Dart symbol names to each of the
+18 packaged libraries. Run the editor and PDF workflows on a 16 KB device
+to check actual calls. Also try publishing to Downloads and Documents, then
+retry a failed public update and verify the edit appears exactly once.
 
 Release builds require `android/key.properties`, or an external signing file
 selected through `ORG_GRADLE_PROJECT_signingPropertiesFile`. Missing signing

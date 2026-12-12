@@ -6,3 +6,4 @@ license = "Proprietary"
 description = "Shared Rust helpers for the engines' FFI layers (extern \"C\" exports called by dart:ffi)."
 
 [dependencies]
+sha2 = "0.10"
