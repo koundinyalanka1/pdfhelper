@@ -255,7 +255,7 @@ class _DocumentEditorScreenState extends State<DocumentEditorScreen> {
     final saveFormat = _info!.saveFormat;
     final format = formats.contains(saveFormat) ? saveFormat : 'docx';
     _draft = EditorDraft.start(
-      path: widget.path,
+      path: _workingPath,
       kind: DocKind.word,
       format: format,
       found: found,
@@ -296,11 +296,7 @@ class _DocumentEditorScreenState extends State<DocumentEditorScreen> {
 
   void _snack(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(content: Text(message), duration: const Duration(seconds: 3)),
-      );
+    showEditorMessage(context, message, duration: const Duration(seconds: 3));
   }
 
   // --------------------------------------------------------------- editing
@@ -963,7 +959,17 @@ class _DocumentEditorScreenState extends State<DocumentEditorScreen> {
     final location = context.read<ThemeProvider>().saveLocation;
     setState(() => _saving = true);
     try {
-      return await _draft.save(() => _saveNow(location));
+      final previousPath = _workingPath;
+      final firstSave = _neverSaved;
+      final saved = await _draft.save(() => _saveNow(location));
+      // A new or converted file now has its own recovery identity.
+      if (mounted && saved && (firstSave || previousPath != _workingPath)) {
+        _draft.close();
+        _openedFromDraft = false;
+        _startDraft(null, false);
+        if (_dirty) _draft.changed();
+      }
+      return saved;
     } finally {
       if (mounted) setState(() => _saving = false);
     }

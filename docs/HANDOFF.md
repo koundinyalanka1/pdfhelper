@@ -8,18 +8,44 @@ below are historical. Their working tree and release status have changed.
 
 - [Desktop build instructions](../README.md#desktop-builds) cover Linux,
   Windows and macOS. Use Python 3.9+ on each host. Run
-  `python3 scripts/build_desktop.py --package-dir build/desktop` to build,
-  check the six libraries against the Dart bindings, and archive the release.
+  `python3 scripts/build_desktop.py --test --package-dir build/desktop` to build,
+  verify bindings, run Flutter tests using all six libraries, and archive
+  the release. A failure stops packaging.
   For a manual launch unset any `*_CORE_LIB_PATH` overrides from host tests.
   Linux x64 was built with Flutter in release mode. A private X11 display
   showed the desktop workspace, a Numbers workbook, a two-slide Keynote
   presentation and native Open and Save panels. All 137 required symbols
   were present. Saving testMultipleSheets.numbers through the native
   dialog produced an XLSX with nine worksheets. It reopened in the
-  release app and the Numbers SHA-256 remained unchanged. The targeted
-  Flutter run passed 456 tests including 75 public samples. Two tests
-  for a missing archive library passed separately with ARCHIVE_CORE_LIB_PATH
-  set to a nonexistent file. Desktop backups use application support storage.
+  release app and the Numbers SHA-256 remained unchanged. A second native
+  test moved a text file, saved to another name, made an edit, interrupted
+  the app and restored the edit. The saved bytes stayed unchanged until
+  Ctrl+S. Desktop backups use application support storage. After verifying
+  the archive and all 32 files, the extracted app opened a two-slide Keynote
+  file from a path with spaces, accented Latin and Japanese characters.
+- With all six packaged engine paths and `DOCHELPER_TEST_BUNDLE=1`, the
+  Flutter app run passed 1,086 tests including the 75 compatibility cases.
+  Four tests skipped, including the optional AI bundle and the external
+  PDF corpus. Both missing-library
+  tests passed separately with `ARCHIVE_CORE_LIB_PATH` set to a nonexistent
+  file. The six Flutter engine suites passed 76 tests. Five Linux integration
+  tests covered the editors, PDF workflows and OCR. The six Rust workspaces
+  and shared crates passed 1,133 tests across their latest release-mode runs.
+  Two ignored helpers write fixtures. The HEIC gallery check
+  needs Android. Flutter analysis reported 115 info notices.
+- The separate PDF validation run passed 40 tests with 140 files, including
+  58 font and 28 layout samples. Nine downloads returned HTTP 429 or 404.
+  These gaps cover Hebrew, Thai and Vietnamese examples, the Mahabharata,
+  the 143 MB directory and four historical scans. The corpus completeness
+  check and cases requiring the missing files remain open. The sample planner
+  now preserves different PDFs with the same basename. On Linux the test
+  helper checks the final worker memory peak as well as live samples.
+  Run `python3 -B -m unittest discover -s scripts` for the helper tests.
+- Rebuilt the five non-PDF Android engines with NDK 28.2.13676358. The
+  staged native libraries, including the checked-in PDF libraries, passed
+  the 137-symbol check on arm64-v8a, armeabi-v7a and x86_64. All 12 64-bit
+  libraries passed the 16 KB alignment check. Repeat the check on the
+  actual release AAB and test the app on a device before publishing.
 - On macOS 14+ run RunnerTests in the Runner scheme after building the
   universal libraries. Test Intel and Apple Silicon, including Finder
   **Open With** at startup and while an unsaved editor is active. Check
@@ -33,7 +59,11 @@ below are historical. Their working tree and release status have changed.
   edits and reopening the result. The desktop test in
   `test/screens/desktop_home_test.dart` uses native engines with a test
   file panel. A Numbers save should ask for an XLSX destination once,
-  then keep editing that copy. The desktop workspace never scans Documents.
+  then keep editing that copy. Make another edit, allow time for a draft,
+  interrupt the app, then reopen the XLSX and check **Restore**. The saved
+  bytes must stay unchanged until the next save. Try cancelling a backup
+  restore and saving an edited copy. Verify the original backup is intact.
+  The desktop workspace never scans Documents.
 - The Files tab has Open file, Templates and Formats. The six templates use
   the editors' in-memory documents. See the [format table](../README.md#start-a-document-or-open-an-older-file)
   for text imports, stored-value imports and package previews. Use Open file
@@ -49,8 +79,11 @@ below are historical. Their working tree and release status have changed.
   on a device. Speaker notes and master text must stay out of the copy.
   Check dates and durations in the grid, formula bar and saved XLSX.
   The last worksheet of testMultipleSheets.numbers has 2009-01-02 in B1
-  and 219 hours in C1. Check Keynote 1 title and bullet positioning and
-  local PNG and JPEG pictures in the saved ODP. Next gaps include picture
+  and 219 hours in C1. On the Transactions worksheet, E1 should show
+  “Beginning Balance” in full after conversion. LibreOffice printed this
+  sample on ten pages after widening the columns, up from nine. Check
+  Keynote 1 title and bullet positioning and check local PNG and JPEG
+  pictures in the saved ODP. Next gaps include picture
   crops and rotations, inherited font styles, charts and preview-only files.
 - Rebuild the Word plugin after changes in `word_core/src/legacy/`. The
   importers for WordPerfect, Microsoft Works, Hangul and Pages read the

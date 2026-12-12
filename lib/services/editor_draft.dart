@@ -106,7 +106,10 @@ class EditorDraft {
           service: service,
           session: session,
           writeSnapshot: writer,
-          onError: (e, stack) => logError('EditorDraft', e, stack),
+          onError: (e, stack) {
+            // A cancelled Save panel keeps the draft and needs no error log.
+            if (e is! _NotSaved) logError('EditorDraft', e, stack);
+          },
         );
         if (draft._closed) {
           controller.dispose();

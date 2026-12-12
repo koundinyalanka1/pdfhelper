@@ -219,13 +219,19 @@ void main() {
     await close(tester);
   });
 
+  Future<void> recognizeFromMenu(WidgetTester tester) async {
+    await tester.tap(find.byTooltip('More actions'));
+    await tester.pumpAndSettle();
+    final item = find.text('Recognize text (OCR)');
+    await tester.ensureVisible(item);
+    await tester.pumpAndSettle();
+    await tester.tap(item);
+    await tester.pump();
+  }
+
   testWidgets('More actions recognizes text the same way', (tester) async {
     await open(tester, source);
-    await tester.tap(find.byTooltip('More actions'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-    await tester.tap(find.text('Recognize text (OCR)'));
-    await tester.pump();
+    await recognizeFromMenu(tester);
     await flush(tester, rounds: 40);
     expect(find.text('Text recognized'), findsOneWidget);
     await choose(tester, 'Discard');
@@ -239,11 +245,7 @@ void main() {
     await open(tester, pdf.path);
     expect(recognize, findsNothing);
     for (var run = 0; run < 2; run++) {
-      await tester.tap(find.byTooltip('More actions'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 300));
-      await tester.tap(find.text('Recognize text (OCR)'));
-      await tester.pump();
+      await recognizeFromMenu(tester);
       await flush(tester, rounds: 20);
       expect(find.text('Text recognized'), findsNothing);
       expect(

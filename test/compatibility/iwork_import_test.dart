@@ -156,7 +156,7 @@ void main() {
           );
           expect(book.cell(i, 1, 1).text, '-872.4');
         }
-        void checkTimeCells(SheetBook source) {
+        void checkTableFormatting(SheetBook source) {
           void check(
             int sheet,
             int row,
@@ -174,13 +174,17 @@ void main() {
             check(0, 1, 2, '2001-11-15', 'yyyy-mm-dd');
           }
           if (name == 'testMultipleSheets.numbers') {
+            // The default Excel width cut this label off in the grid and
+            // when printing the converted workbook from LibreOffice.
+            expect(source.cell(1, 0, 4).text, 'Beginning Balance');
+            expect(source.layout(1).cols[4]?.width, greaterThanOrEqualTo(20));
             check(8, 0, 1, '2009-01-02', 'yyyy-mm-dd');
             check(8, 0, 2, '219:00:00', '[h]:mm:ss');
             expect(source.cell(8, 0, 2).edit, '219:00:00');
           }
         }
 
-        checkTimeCells(book);
+        checkTableFormatting(book);
         await book.save('$path.xlsx', SheetFormat.xlsx);
         final copy = await SheetCore.open('$path.xlsx');
         addTearDown(copy.close);
@@ -189,7 +193,7 @@ void main() {
           info.sheets.map((s) => s.name),
         );
         expect(_snapshot(copy), before);
-        checkTimeCells(copy);
+        checkTableFormatting(copy);
         expect(
           await copy.exportPdf('$path.pdf', fontDirs: exportFontDirs()),
           greaterThan(0),

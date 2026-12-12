@@ -1535,6 +1535,20 @@ match:
   universal Mac libraries. The [desktop build guide](README.md#desktop-builds)
   covers packaging, symbol checks and Mac sandbox access.
 
+- **2026-12-12.** Draft recovery now follows the selected file after a
+  first save, conversion or move. Opening a desktop backup asks for a
+  separate destination. Desktop save messages leave the bottom toolbar
+  usable. Added interruption and restore checks for all four editors and
+  a `--test` option to verify the packaged engines before archiving.
+
+- **2026-12-12.** Expanded Numbers text columns for labels that were
+  clipped in the grid and in printed XLSX copies. Capped the estimate
+  at 52 character widths. Preserved same-named PDF samples from different
+  paths and captured final Linux worker memory when a test ends between
+  samples. The memory limits are unchanged. Verified the Linux archive
+  with a Unicode launch path and checked symbols and alignment in the
+  Android libraries. Device and native Mac and Windows checks remain open.
+
 ## Next steps (for the next session)
 
 Build and validate on macOS 14+ and Windows using the desktop checklist in

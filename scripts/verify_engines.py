@@ -138,6 +138,22 @@ class WindowsJob:
             self.handle = None
 
 
+def linux_process_rss(pid):
+    path = Path(f"/proc/{pid}/status")
+    # During exit Linux can drop the address space before publishing the
+    # zombie state. Recheck that transition, but still reject missing
+    # monitoring support for a live process.
+    for attempt in range(4):
+        if attempt:
+            time.sleep(0.002)
+        values = dict(line.split(":", 1) for line in path.read_text().splitlines() if ":" in line)
+        if "VmHWM" in values:
+            return int(values["VmHWM"].split()[0]) * 1024
+        if values.get("State", "").strip().startswith(("Z", "X")):
+            return None
+    raise Unsupported("/proc status has no VmHWM")
+
+
 def linux_peak_rss(pid):
     pending, seen, total, observed = [pid], set(), 0, False
     while pending:
@@ -146,13 +162,10 @@ def linux_peak_rss(pid):
             continue
         seen.add(current)
         try:
-            status = Path(f"/proc/{current}/status").read_text()
-            values = dict(line.split(":", 1) for line in status.splitlines() if ":" in line)
-            if "VmHWM" in values:
-                total += int(values["VmHWM"].split()[0]) * 1024
+            sample = linux_process_rss(current)
+            if sample is not None:
+                total += sample
                 observed = True
-            elif not values.get("State", "").strip().startswith(("Z", "X")):
-                raise Unsupported("/proc status has no VmHWM")
             children = Path(f"/proc/{current}/task/{current}/children")
             pending.extend(int(value) for value in children.read_text().split())
         except (FileNotFoundError, ProcessLookupError):
@@ -181,12 +194,23 @@ def run_command(command, *, timeout=45, rss_bytes=512 << 20, cwd=ROOT, env=None)
             while True:
                 if rss_bytes is not None:
                     current = job.peak_rss() if job else linux_peak_rss(process.pid)
+                    if not job:
+                        # Linux wait4 captures the worker's final high water
+                        # mark even if it finishes between two /proc samples.
+                        pid, code, usage = os.wait4(process.pid, os.WNOHANG)
+                        if pid:
+                            process.returncode = os.waitstatus_to_exitcode(code)
+                            if usage.ru_maxrss:
+                                current = max(current or 0, usage.ru_maxrss * 1024)
                     if current is not None:
                         peak = max(peak or 0, current)
                         if current > rss_bytes:
                             status, detail = "MEMORY_LIMIT", f"sampled process-tree peak RSS {current} exceeds {rss_bytes}"
                             break
-                if process.poll() is not None:
+                # Only wait4 should reap the Linux worker when tracking RSS.
+                if rss_bytes is None or job:
+                    process.poll()
+                if process.returncode is not None:
                     break
                 if time.monotonic() - start >= timeout:
                     status, detail = "TIMEOUT", f"deadline {timeout}s; process tree terminated and child reaped"

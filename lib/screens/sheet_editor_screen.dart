@@ -310,9 +310,7 @@ class _SheetEditorScreenState extends State<SheetEditorScreen> {
 
   void _snack(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+    showEditorMessage(context, message);
   }
 
   // -------------------------------------------------------------- selection
@@ -1520,9 +1518,10 @@ class _SheetEditorScreenState extends State<SheetEditorScreen> {
     final location = context.read<ThemeProvider>().saveLocation;
     setState(() => _saving = true);
     try {
-      final converting = _needsWorkbookCopy;
+      final previousPath = _workingPath;
+      final firstSave = _neverSaved;
       final saved = await _draft.save(() => _saveNow(location));
-      if (mounted && saved && converting) {
+      if (mounted && saved && (firstSave || previousPath != _workingPath)) {
         _draft.close();
         _openedFromDraft = false;
         _startDraft(null, false);

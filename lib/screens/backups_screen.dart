@@ -6,20 +6,22 @@ import 'package:share_plus/share_plus.dart';
 
 import '../models/doc_kind.dart';
 import '../providers/theme_provider.dart';
+import '../services/desktop_files.dart';
 import '../services/document_router.dart';
 import '../services/engine_backups.dart';
 import '../utils/error_logger.dart';
+import '../utils/format_utils.dart';
 
 /// The versions that saves replaced, kept in the app's private `Backups`
-/// folder. A backup is never changed here: opening one works on a copy in
-/// the app's documents, which the editor saves or shares like any file.
+/// folder. Opening a backup creates an editable copy in the selected
+/// desktop location or the app's documents on mobile.
 class BackupsScreen extends StatefulWidget {
   const BackupsScreen({super.key, this.backupDir, this.documentsDir});
 
   /// Where backups are listed from; the engines' folder unless given.
   final Directory? backupDir;
 
-  /// Where opened copies go; the app's documents unless given.
+  /// Override the mobile documents folder used for restored copies.
   final Directory? documentsDir;
 
   @override
@@ -41,13 +43,17 @@ class _BackupsScreenState extends State<BackupsScreen> {
     if (mounted) setState(() => _backups = found);
   }
 
-  /// A copy of [backup] in the app's documents, under a name no file has.
-  Future<String> _copyOut(BackupFile backup) async {
-    final folder =
-        widget.documentsDir ?? await getApplicationDocumentsDirectory();
+  /// Restore into a separate file. Desktop users choose where to put it.
+  Future<String?> _copyOut(BackupFile backup) async {
     final dot = backup.name.lastIndexOf('.');
     final stem = dot > 0 ? backup.name.substring(0, dot) : backup.name;
     final extension = dot > 0 ? backup.name.substring(dot) : '';
+    final desktop = DesktopFiles.active;
+    if (desktop != null) {
+      return desktop.export(backup.path, '$stem (backup)$extension');
+    }
+    final folder =
+        widget.documentsDir ?? await getApplicationDocumentsDirectory();
     var target = '${folder.path}/$stem (backup)$extension';
     for (
       var n = 2;
@@ -62,16 +68,19 @@ class _BackupsScreenState extends State<BackupsScreen> {
   }
 
   Future<void> _open(BackupFile backup) async {
-    final String copy;
+    final String? copy;
     try {
       copy = await _copyOut(backup);
+    } on DesktopSaveException catch (e) {
+      _snack(e.message);
+      return;
     } catch (e, stack) {
       logError('Backups.open', e, stack);
       _snack('Could not open ${backup.name}: the backup could not be copied.');
       return;
     }
-    if (!mounted) return;
-    await DocumentRouter.open(context, copy, title: copy.split('/').last);
+    if (!mounted || copy == null) return;
+    await DocumentRouter.open(context, copy, title: documentDisplayName(copy));
   }
 
   Future<void> _share(BackupFile backup) async {

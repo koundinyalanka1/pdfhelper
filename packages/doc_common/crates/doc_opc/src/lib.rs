@@ -870,7 +870,8 @@ mod tests {
         (value, kb << 10)
     }
 
-    /// Tests that inflate a lot take turns, so each measures its own peak.
+    /// VmHWM covers every thread. Do not build a large XML tree while
+    /// another test is measuring the peak memory of package expansion.
     static HEAVY: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     const MB: u64 = 1 << 20;
@@ -1032,6 +1033,7 @@ mod tests {
 
     #[test]
     fn a_part_with_too_many_nodes_is_too_large_not_damaged() {
+        let _heavy = HEAVY.lock().unwrap_or_else(|e| e.into_inner());
         // 8 MB that compress to a few KB and would make a tree of more nodes
         // than one may hold: the engines report this as too large.
         let mut xml = String::with_capacity(8 << 20);

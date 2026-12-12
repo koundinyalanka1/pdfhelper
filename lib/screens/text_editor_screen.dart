@@ -245,19 +245,7 @@ class _TextEditorScreenState extends State<TextEditorScreen> {
         }
       });
       if (!readOnly) {
-        _draft = EditorDraft.start(
-          path: widget.path,
-          kind: DocKind.text,
-          format: 'txt',
-          found: found,
-          restored: restore,
-          writer: (path) async {
-            final doc = _doc;
-            if (doc == null) throw StateError('The file is closed.');
-            await _flush();
-            await doc.writeCopy(path);
-          },
-        );
+        _startDraft(found, restore);
       } else if (found != null && !restore) {
         // Too large to edit here: a copy declined is still removed.
         unawaited(EditorDraft.service.discardRecovery(found.draft).then<void>(
@@ -296,6 +284,22 @@ class _TextEditorScreenState extends State<TextEditorScreen> {
     }
   }
 
+  void _startDraft(DraftRecovery? found, bool restored) {
+    _draft = EditorDraft.start(
+      path: _workingPath,
+      kind: DocKind.text,
+      format: 'txt',
+      found: found,
+      restored: restored,
+      writer: (path) async {
+        final doc = _doc;
+        if (doc == null) throw StateError('The file is closed.');
+        await _flush();
+        await doc.writeCopy(path);
+      },
+    );
+  }
+
   void _onTextChanged() {
     final text = _controller.text;
     if (text == _lastText) return; // Only the selection moved.
@@ -331,9 +335,7 @@ class _TextEditorScreenState extends State<TextEditorScreen> {
 
   void _snack(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+    showEditorMessage(context, message);
   }
 
   // ------------------------------------------------------------------ saving
@@ -384,7 +386,14 @@ class _TextEditorScreenState extends State<TextEditorScreen> {
     final location = context.read<ThemeProvider>().saveLocation;
     setState(() => _saving = true);
     try {
-      return await _draft.save(() => _saveNow(location));
+      final previousPath = _workingPath;
+      final saved = await _draft.save(() => _saveNow(location));
+      if (mounted && saved && previousPath != _workingPath) {
+        _draft.close();
+        _startDraft(null, false);
+        if (_dirty) _draft.changed();
+      }
+      return saved;
     } finally {
       if (mounted) setState(() => _saving = false);
     }

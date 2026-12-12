@@ -10,7 +10,8 @@ record for that work.
 
 **Android** remains the store release target. [Desktop builds](#desktop-builds)
 are available from source for Linux, Windows and macOS. The Linux x64
-bundle has passed launch and file-opening checks. Mac and Windows still need native testing.
+bundle passed launch, conversion, save, reopen and draft recovery checks.
+Mac and Windows still need native testing.
 
 On Android, ads and release crash reporting use
 network services. Ask AI is enabled. Document processing runs locally,
@@ -44,7 +45,7 @@ Each presentation has four slides and speaker notes.
 | Draw (ODG, OTG, FODG) and early OpenOffice Impress and Draw (SXI, STI, SXD, STD) | Open drawings and slides in Slides and save a new ODP. Some styles, embedded objects and effects can change. |
 | Visio drawings and templates (VSDX, VSDM, VSTX, VSTM) | Import basic geometry, labels and single-shape masters as slides. The ODP copy may omit symbols, connectors, layers and custom styles. Visio macros are excluded. |
 | XPS and OpenXPS (XPS, OXPS) | Import Unicode text, simple paths and some embedded PNG and JPEG images in reading order. The ODP copy uses a single page size. Check custom fonts, clipping and pictures before relying on the result. |
-| Apple Numbers (NUMBERS) | Open stored values in Sheets and save an XLSX copy with one worksheet per table. Saved formula results may be stale. Dates and elapsed times use standard number formats. Out-of-range values appear as days. Charts, original styling, formulas and some cell types are omitted. |
+| Apple Numbers (NUMBERS) | Open stored values in Sheets and save an XLSX copy with one worksheet per table. Saved formula results may be stale. Dates and elapsed times use standard number formats. Text columns expand to fit short labels, which can change print pagination. Out-of-range values appear as days. Charts, original styling, formulas and some cell types are omitted. |
 | Apple Keynote (KEY) | Use **Open file** to import slide text, simple table values and supported embedded PNG and JPEG pictures. Early Keynote 1 files can supply titles and bullets. Save an editable ODP copy. Check layout and cropping before sharing. Notes, master objects and animations are omitted. Private keys also end in `.key`, so the storage scan skips this extension. |
 
 In Documents, Sheets and Slides, **More → Import details** shows import
@@ -131,8 +132,14 @@ desktop workspace.
 
 Existing writable documents use the engine's verified save and backup.
 Choose a new name for imports, explicit copies and new files. A cancelled
-save leaves the editor open. A split PDF result has **Save all** for one
-destination folder. Use **Save as** to keep a single PDF tool result.
+save leaves the editor open. Future recovery drafts follow the saved file.
+If an edit is interrupted after a draft was written, reopen that file and
+choose **Restore**. The saved version stays intact until you save again.
+Opening an older version in **Backups** asks where to put an editable copy
+and leaves the backup intact.
+
+A split PDF result has **Save all** for one destination folder.
+Use **Save as** to keep a single PDF tool result.
 Working PDF output can be removed when clearing the application cache.
 
 ### Build and check on each host
@@ -151,13 +158,26 @@ From the app root, run the following. On Windows use `py -3` for `python3`.
 
 ```sh
 git submodule update --init --recursive
-python3 scripts/build_desktop.py --package-dir build/desktop
+python3 scripts/build_desktop.py --test --package-dir build/desktop
 ```
 
 The script runs Flutter and checks every Dart binding against the six packaged
-native libraries before archiving. It prints the archive's SHA-256. Use
-`--check-only PATH` with a trusted local release directory to repeat the
-checks without rebuilding. Keep each bundle intact when moving it.
+native libraries before archiving. With `--test`, Flutter loads those same
+libraries and checks editing, draft recovery, backups, PDF tools and OCR.
+The tests use a simulated file chooser. Check the native Open and Save
+dialogs separately on each host. The script prints the archive's SHA-256.
+Use `--check-only PATH --test` with a trusted local release directory to
+repeat the checks without rebuilding. Keep each bundle intact when moving it.
+
+To exercise the app on the host desktop, unset any `*_CORE_LIB_PATH`
+overrides. Replace `linux` below with `macos` or `windows` as appropriate.
+
+```sh
+flutter test -d linux integration_test/editor_workflows_test.dart
+flutter test -d linux integration_test/pdf_workflows_test.dart
+flutter test -d linux integration_test/ocr_test.dart
+```
+
 CMake builds the Rust libraries on Linux and Windows. On macOS the script
 first runs `bash scripts/build_libs.sh macos --with-pdf`. This builds
 universal dylibs for Apple Silicon and Intel and refreshes the tracked PDF

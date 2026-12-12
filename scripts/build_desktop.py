@@ -2,6 +2,7 @@
 """Build and verify DocHelper on the current desktop OS. Requires Python 3.9+."""
 import argparse
 import ctypes
+import os
 from pathlib import Path
 import platform
 import shutil
@@ -17,10 +18,15 @@ def run(*args):
     subprocess.run(args, cwd=ROOT, check=True)
 
 
-def build(target, arch):
+def flutter_command():
     flutter = shutil.which('flutter')
     if not flutter:
         raise SystemExit('Put the Flutter SDK on PATH first.')
+    return flutter
+
+
+def build(target, arch):
+    flutter = flutter_command()
     run(flutter, 'pub', 'get')
     if target == 'macos':
         run('bash', 'scripts/build_libs.sh', 'macos', '--with-pdf')
@@ -43,6 +49,7 @@ def verify(bundle, target):
         raise SystemExit(f'Missing executable {bundle / exe}')
     if target == 'macos':
         run('codesign', '--verify', '--deep', '--strict', bundle)
+    libraries = {}
     total = 0
     for engine in ENGINES:
         path = bundle / pattern.format(engine)
@@ -61,9 +68,28 @@ def verify(bundle, target):
         missing = sorted(name for name in names if not hasattr(lib, name))
         if missing:
             raise SystemExit(f'{path} lacks {missing}')
+        libraries[engine] = path
         total += len(names)
         print(f'{path.name}   {len(names)} symbols')
     print(f'Checked {total} Dart bindings in {len(ENGINES)} engines in {bundle}')
+
+    return libraries
+
+
+def test_bundle(libraries):
+    # Host tests normally use libraries in each Rust workspace. Force every
+    # engine to resolve from this particular release, even in a developer shell.
+    env = os.environ.copy()
+    env['DOCHELPER_TEST_BUNDLE'] = '1'
+    for engine, library in libraries.items():
+        env[f'{engine.upper()}_CORE_LIB_PATH'] = str(library)
+    subprocess.run(
+        [flutter_command(), 'test', '--no-pub', '--reporter', 'expanded',
+         '--concurrency=2', 'test/screens/desktop_home_test.dart',
+         'test/screens/backups_screen_test.dart', 'test/screens/pdf_viewer_ocr_test.dart',
+         'test/services/pdf_workflow_native_test.dart'],
+        cwd=ROOT, env=env, check=True,
+    )
 
 
 def package(bundle, target, arch, directory):
@@ -92,6 +118,8 @@ def main():
                         help='Verify an existing native release instead of building it')
     parser.add_argument('--package-dir', type=Path, metavar='DIR',
                         help='Archive the verified bundle and print its SHA-256')
+    parser.add_argument('--test', action='store_true',
+                        help='Run desktop, backup and PDF tests against the bundled libraries')
     args = parser.parse_args()
     target = {'darwin': 'macos', 'win32': 'windows', 'linux': 'linux'}.get(sys.platform)
     arch = {'x86_64': 'x64', 'amd64': 'x64', 'arm64': 'arm64',
@@ -99,7 +127,9 @@ def main():
     if not target or not arch:
         parser.error('Use a native 64-bit macOS, Windows or Linux build host.')
     bundle = (args.check_only or build(target, arch)).resolve()
-    verify(bundle, target)
+    libraries = verify(bundle, target)
+    if args.test:
+        test_bundle(libraries)
     if args.package_dir:
         package(bundle, target, arch, args.package_dir.resolve())
 

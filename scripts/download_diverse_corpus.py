@@ -421,6 +421,27 @@ def plan_web(only, max_bytes):
     return chosen
 
 
+def reserve_filenames(plan, manifest):
+    """Keep distinct sources even when their basenames match after cleanup."""
+    # Include existing entries first. Older runs could leave the *last*
+    # source at the short name. Never attribute that file to the first one.
+    owners = {path.casefold(): entry.get("source_url") for path, entry in manifest.items()}
+    for item in plan:
+        stem, ext = os.path.splitext(item["filename"])
+        url = item["url"]
+        index = 0
+        while True:
+            key = f"{item['category']}/{item['filename']}".casefold()
+            if key not in owners or owners[key] == url:
+                owners[key] = url
+                break
+            index += 1
+            suffix = sha256(url.encode())[:12]
+            if index > 1:
+                suffix += f"_{index}"
+            item["filename"] = f"{stem}__{suffix}{ext}"
+
+
 def fetch(item, max_bytes):
     """Downloads one planned file; returns (item, data or None)."""
     if item.get("delay"):
@@ -458,6 +479,11 @@ def main():
             total += item["size"]
             trimmed.append(item)
     plan = trimmed
+    manifest = {}
+    if os.path.exists(MANIFEST):
+        with open(MANIFEST, encoding="utf-8") as f:
+            manifest = {m["relative_path"]: m for m in json.load(f)}
+    reserve_filenames(plan, manifest)
 
     by_category = {}
     for item in plan:
@@ -471,10 +497,6 @@ def main():
         return
 
     seen = existing_hashes()
-    manifest = {}
-    if os.path.exists(MANIFEST):
-        with open(MANIFEST, encoding="utf-8") as f:
-            manifest = {m["relative_path"]: m for m in json.load(f)}
 
     def save_manifest():
         with open(MANIFEST, "w", encoding="utf-8") as f:
