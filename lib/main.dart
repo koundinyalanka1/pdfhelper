@@ -39,14 +39,6 @@ void main(List<String> arguments) async {
   // Initialize notifications
   if (desktop == null) await NotificationService().initialize();
 
-  SystemChrome.setSystemUIOverlayStyle(
-    const SystemUiOverlayStyle(
-      statusBarColor: Colors.transparent,
-      statusBarIconBrightness: Brightness.light,
-      systemNavigationBarColor: Color(0xFF16213E),
-      systemNavigationBarIconBrightness: Brightness.light,
-    ),
-  );
   runApp(
     DocHelperApp(
       initialPdfPath: await openedPdf,
@@ -102,6 +94,14 @@ class DocHelperApp extends StatelessWidget {
               themeMode: themeProvider.isDarkMode
                   ? ThemeMode.dark
                   : ThemeMode.light,
+              // Apply both bars on a direct file launch, even when the
+              // splash screen and home page are skipped.
+              builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
+                value: themeProvider.systemOverlayStyle(
+                  MediaQuery.platformBrightnessOf(context),
+                ),
+                child: child!,
+              ),
               onGenerateInitialRoutes: (_) {
                 final files = desktop;
                 if (files != null) {

@@ -15,6 +15,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/chart_fixtures.dart';
 import '../support/fake_path_provider.dart';
+import '../support/legacy_excel_fixture.dart';
 import '../support/store_zip.dart';
 
 /// The spreadsheet screen, driven through the real spreadsheet engine:
@@ -137,26 +138,103 @@ void main() {
     expect(find.byType(SheetGrid), findsOneWidget);
   }, skip: !available);
 
+  void useSmallPhone(WidgetTester tester) {
+    tester.view.devicePixelRatio = 2;
+    tester.view.physicalSize = const Size(640, 1280);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+  }
+
+  testWidgets('a swipe still pans the grid without moving the formula bar', (
+    tester,
+  ) async {
+    useSmallPhone(tester);
+    final path = (await tester.runAsync(makeBook))!;
+    await tester.pumpWidget(app(SheetEditorScreen(path: path)));
+    final grid = find.byType(SheetGrid);
+    await until(tester, grid);
+    final controller = tester.widget<SheetGrid>(grid).controller;
+    final formula = find.byTooltip('Expand formula bar');
+    final before = tester.getTopLeft(formula);
+    final finger = await tester.startGesture(tester.getCenter(grid));
+    await finger.moveBy(const Offset(0, -40));
+    await tester.pump();
+    await finger.moveBy(const Offset(0, -90));
+    await finger.up();
+    await tester.pumpAndSettle();
+    expect(controller.scrollY, greaterThan(0));
+    expect(tester.getTopLeft(formula), before);
+    expect(find.byTooltip('Add sheet').hitTestable(), findsOneWidget);
+  }, skip: !available);
+
+  testWidgets('chart edits survive the keyboard and rotation on a small phone', (
+    tester,
+  ) async {
+    useSmallPhone(tester);
+
+    final file = File('${root.path}/Budget.xlsx')
+      ..writeAsBytesSync(storeZip(chartWorkbook()));
+    await tester.pumpWidget(app(SheetEditorScreen(path: file.path)));
+    await until(tester, find.byTooltip('View charts'));
+    await tester.tap(find.byTooltip('View charts'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Edit chart'));
+    await tester.pumpAndSettle();
+    final title = find.widgetWithText(TextField, 'Chart title');
+    await tester.ensureVisible(title);
+    await tester.enterText(title, 'Daily costs');
+    tester.view.viewInsets = const FakeViewPadding(bottom: 560);
+    await tester.pumpAndSettle();
+    expect(find.text('Apply').hitTestable(), findsOneWidget);
+
+    tester.view.physicalSize = const Size(1280, 640);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    await tester.pumpAndSettle();
+    expect(find.text('Apply').hitTestable(), findsOneWidget);
+    await tester.tap(find.text('Apply'));
+    tester.view.resetViewInsets();
+    await tester.pumpAndSettle();
+    expect(find.text('Daily costs'), findsOneWidget);
+    await tester.tap(find.byType(CloseButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Graph'));
+    await until(tester, find.text('Daily costs'));
+    expect(find.text('Daily costs'), findsOneWidget);
+  }, skip: !available);
+
+  testWidgets('a multiline formula stays editable above the phone keyboard', (
+    tester,
+  ) async {
+    useSmallPhone(tester);
+
+    final path = (await tester.runAsync(makeBook))!;
+    await tester.pumpWidget(app(SheetEditorScreen(path: path)));
+    await until(tester, find.byTooltip('Expand formula bar'));
+    await tester.tap(find.byTooltip('Expand formula bar'));
+    await tester.pumpAndSettle();
+    final field = find.byType(TextField).first;
+    await tester.enterText(field, '=SUM(\n1,\n2,\n3,\n9\n)');
+    tester.view.viewInsets = const FakeViewPadding(bottom: 640);
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Enter').hitTestable(), findsOneWidget);
+    await tester.tap(find.byTooltip('Enter'));
+    tester.view.resetViewInsets();
+    await until(tester, find.text('XLSX · Edited'));
+    await tester.tap(find.text('Save'));
+    await until(tester, find.text('XLSX'));
+    final saved = (await tester.runAsync(() => SheetCore.open(path)))!;
+    try {
+      expect(saved.cell(0, 0, 0).formula, isTrue);
+      expect(saved.cell(0, 0, 0).text, '15');
+    } finally {
+      saved.close();
+    }
+  }, skip: !available);
+
   testWidgets('Excel 4 saves an editable XLSX and keeps the original worksheet', (tester) async {
     final source = File('${root.path}/Estimate.xls');
-    List<int> record(int id, List<int> data) =>
-        [id & 255, id >> 8, data.length, 0, ...data];
-    // A1 contains 5. B1 stores the result 10 and the tokens for A1*2.
-    final original = [
-      ...record(0x409, [0, 0, 16, 0, 0, 0]),
-      ...record(0x22, [1, 0]), // Mac date system
-      ...record(0x41e, [0, 0, 7, ...'General'.codeUnits]),
-      ...record(0x41e, [0, 0, 10, ...'yyyy-mm-dd'.codeUnits]),
-      for (final index in [0, 1])
-        ...record(0x443, [0, index, ...List.filled(10, 0)]),
-      ...record(0x203, [1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 240, 63]),
-      ...record(0x203, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 20, 64]),
-      ...record(0x406, [
-        0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 36, 64, 0, 0,
-        8, 0, 0x44, 0, 0xc0, 0, 0x1e, 2, 0, 0x05,
-      ]),
-      ...record(10, []),
-    ];
+    final original = legacyExcelWorksheet();
     source.writeAsBytesSync(original);
     await tester.pumpWidget(app(SheetEditorScreen(path: source.path)));
     await until(tester, find.text('XLS'));

@@ -1810,55 +1810,76 @@ class _SheetEditorScreenState extends State<SheetEditorScreen> {
         ),
       );
     }
+    return LayoutBuilder(builder: _buildWorkspace);
+  }
+
+  Widget _buildWorkspace(BuildContext context, BoxConstraints space) {
     final data = _data!;
     final chart = data.info.chart;
-    return Column(
-      children: [
-        if (_findOpen) _buildFindBar(),
-        if (!chart) _buildFormulaBar(),
-        if (_busy)
-          const LinearProgressIndicator(
-            minHeight: 3,
-            color: _accent,
-            semanticsLabel: 'Working',
-          ),
-        if (_editing && _typedFunction != null) _buildFunctionHints(),
-        Expanded(
-          child: chart && data.charts.isNotEmpty
-              ? ChartGallery(data.charts, key: ValueKey(data), onEdit: _formatChart)
-              : chart
-              ? Center(
-                  child: Text(
-                    'This chart is preserved. A preview is unavailable for this chart type or data source.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: _colors.textSecondary),
-                  ),
-                )
-              : SheetGrid(
-                  key: ValueKey(data),
-                  data: data,
-                  controller: _grid,
-                  dark: _colors.isDark,
-                  onEdit: (_, _) => _startEditing(),
-                  onMenu: _showCellMenu,
-                  onSelectionChanged: _onSelectionChanged,
-                  onResize: _onResize,
+    final content = chart && data.charts.isNotEmpty
+        ? ChartGallery(data.charts, key: ValueKey(data), onEdit: _formatChart)
+        : chart
+        ? Center(
+            child: Text(
+              'This chart is preserved. A preview is unavailable for this chart type or data source.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: _colors.textSecondary),
+            ),
+          )
+        : SheetGrid(
+            key: ValueKey(data),
+            data: data,
+            controller: _grid,
+            dark: _colors.isDark,
+            onEdit: (_, _) => _startEditing(),
+            onMenu: _showCellMenu,
+            onSelectionChanged: _onSelectionChanged,
+            onResize: _onResize,
+          );
+    // The keyboard can leave less space than the controls alone require.
+    // Keep a usable grid and let the controls scroll only when necessary.
+    return CustomScrollView(
+      primary: false,
+      slivers: [
+        SliverToBoxAdapter(
+          child: Column(
+            children: [
+              if (_findOpen) _buildFindBar(),
+              if (!chart) _buildFormulaBar(space),
+              if (_busy)
+                const LinearProgressIndicator(
+                  minHeight: 3,
+                  color: _accent,
+                  semanticsLabel: 'Working',
                 ),
-        ),
-        if (_status.isNotEmpty)
-          Container(
-            width: double.infinity,
-            color: _colors.cardBackground,
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-            child: Text(_status, style: TextStyle(color: _colors.textSecondary, fontSize: 12)),
+              if (_editing && _typedFunction != null) _buildFunctionHints(),
+            ],
           ),
-        if (!_editing && !chart) _buildToolbar(),
-        _buildTabs(),
+        ),
+        SliverFillRemaining(
+          hasScrollBody: false,
+          child: Column(
+            children: [
+              // A chart needs room for both rows of its narrow toolbar.
+              Expanded(child: SizedBox(height: chart ? 160 : 80, child: content)),
+              if (_status.isNotEmpty)
+                Container(
+                  width: double.infinity,
+                  color: _colors.cardBackground,
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                  child: Text(_status, style: TextStyle(color: _colors.textSecondary, fontSize: 12)),
+                ),
+              if (!_editing && !chart) _buildToolbar(),
+              _buildTabs(),
+            ],
+          ),
+        ),
       ],
     );
   }
 
-  Widget _buildFormulaBar() {
+  Widget _buildFormulaBar(BoxConstraints space) {
+    final compact = _editing && space.maxWidth < 380;
     final s = _grid.selection;
     final name = s.rows == 1 && s.cols == 1 ? cellName(s.r0, s.c0) : _rangeRef(s);
     final expanded = _formulaExpanded;
@@ -1890,7 +1911,7 @@ class _SheetEditorScreenState extends State<SheetEditorScreen> {
         InkWell(
           onTap: _goTo,
           child: Container(
-            width: 76,
+            width: compact ? 56 : 76,
             alignment: Alignment.center,
             child: Text(
               name,
@@ -1917,7 +1938,7 @@ class _SheetEditorScreenState extends State<SheetEditorScreen> {
                   mainAxisSize: MainAxisSize.min,
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Text('fx', style: TextStyle(color: _colors.textTertiary, fontStyle: FontStyle.italic)),
+                    if (!compact) Text('fx', style: TextStyle(color: _colors.textTertiary, fontStyle: FontStyle.italic)),
                     Icon(
                       expanded ? Icons.expand_less_rounded : Icons.expand_more_rounded,
                       size: 16,
@@ -1967,7 +1988,12 @@ class _SheetEditorScreenState extends State<SheetEditorScreen> {
           if (expanded)
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-              child: field,
+              // Leave a row below the field for the caret's scroll padding.
+              // Otherwise the keyboard can push Enter behind the app bar.
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: math.max(48, space.maxHeight - 48 - 12 - 48)),
+                child: field,
+              ),
             ),
         ],
       ),

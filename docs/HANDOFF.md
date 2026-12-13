@@ -1,11 +1,75 @@
 # Hand-off: where DocHelper stands and how to carry on
 
-## Current status, 12 December 2026
+## Current status, 13 December 2026
 
 Start with [AGENTS.md](../AGENTS.md), [PLAN.md](../PLAN.md) and the
 [release steps](../README.md#validation-and-release). The October notes
 below are historical. Their working tree and release status have changed.
 
+- Android 15 x86-64 ran the nine integration workflows, including a HEIC
+  conversion and OCR on a synthetic three-page scan. The test APK used
+  the same native libraries as the app. After fixing the public storage
+  code, the rebuilt debug APK passed all 12 MediaStore tests. The Android
+  package passed signature, ZIP and 16 KB alignment checks. The emulator
+  used 4 KB pages, a 480 by 854 display at 213 dpi and software emulation.
+  Without KVM the first instance repeatedly lost system services before
+  installation. A CPU-based virtual clock and more time for Android system
+  startup made the run possible. Android reported a launch wake-lock
+  timeout during a cold start. Do not infer device speed or real phone
+  stability from the results. Repeat on physical ARM64 and 16 KB devices.
+- Android opened a copy of Apache POI's testEXCEL_4.xls from a MediaStore
+  URI and saved a new XLSX in Download/DocHelper. The original stayed
+  unchanged and the published XLSX matched the working file byte for byte.
+  All 980 cells and 157 formulas matched the Linux conversion. Only the
+  timestamps in docProps/core.xml differed. Rotating the display and
+  opening the public XLSX through Android after a force stop preserved
+  the copy and showed the sheet again.
+- With Android in light mode and DocHelper in dark mode the three
+  navigation buttons were hard to see. The app now uses Android's
+  brightness for the navigation buttons and their background. The
+  status bar follows the document editor. The cold-launch test changes
+  both themes independently and moves the bar to the side. On Android
+  15 the navigation color is explicitly transparent so the system can
+  provide contrast behind the buttons when using edge-to-edge layouts.
+  Sampling the Home icon against the dominant navigation bar colour
+  gave a contrast ratio of 7.7 to 1 on the final APK in both orientations.
+  The original after-save screenshot measured 1.5 to 1.
+- On Android 15 the first MediaStore run passed nine tests and failed
+  invalidSourceAndNamesAreRejected. An empty PDF was accepted. Public
+  saves and updates now check the PDF name or MIME type before writing,
+  compare the byte count with the initial source length and sync the
+  output before publishing. Empty text files remain valid. See the
+  README for the Android instrumentation commands. The new Python checker
+  rejected the original failed run despite a successful adb exit. It also
+  rejected this 4 KB emulator with --require-16k enabled.
+- The complete app suite ran against the six libraries from the extracted
+  Linux release. It passed 1,116 tests and skipped four checks. The two
+  missing-archive-engine cases passed separately with that engine absent.
+  PDF validation ran separately with the 149-file corpus and passed 47
+  tests. Only the optional AI model check remains unverified. The Python
+  checks passed 13 tests. Flutter analysis reported 118 informational
+  deprecation notices and no warnings or errors.
+- Simulating a 320 dp phone at double text size exposed two problems.
+  Rotating with the chart editor open overflowed the sheet underneath.
+  When entering long formulas, Enter could move off the screen. The
+  controls now scroll when necessary and the formula field limits its
+  height. Tests also check that swiping the grid still moves the cells.
+- The Linux x64 release passed 75 bundle tests and matched the archive
+  after extraction. In a separate X11 session the packaged app opened
+  a copy of Apache POI's testEXCEL_4.xls. Saving through the native
+  dialog produced an XLSX with 980 cells and 157 formulas. The app
+  reopened the copy and the source stayed byte-for-byte identical.
+  In a two-slide PPTX, advancing, reversing and replaying the chart builds
+  restored the same frames. Right advanced to slide two and Escape
+  returned to the editor. After the theme changes, the workbook and all
+  six slideshow frames matched the earlier run pixel for pixel at the same
+  resolutions. These runs used software graphics.
+- The eight Linux integration checks include three new workflows in
+  integration_test/office_compatibility_test.dart. The Excel tests convert
+  a 1904-system sheet, save the XLSX again and reopen it. They test a named
+  LAMBDA, a MAP spill, a linked chart and undo/redo in a second workbook.
+  The PowerPoint test checks the saved title, colour, series name and
+  timing. It exports a two-page PDF and renders the first page.
 - The Excel and PowerPoint changes require the matching sheet and slide
   submodules and the shared doc_opc chart code. Rebuild the native
   libraries together. The older Linux and Android runs below describe
@@ -21,7 +85,7 @@ below are historical. Their working tree and release status have changed.
   RUST_TEST_THREADS=1 after the Android builds finished. During builds
   the XML timing test exceeded its limit and a mutation test lost its
   /proc memory reading as the worker exited. Both limits are unchanged.
-- The Linux x64 release passed 72 tests covering desktop, backup, OCR,
+- The earlier Linux x64 release passed 72 tests covering desktop, backup, OCR,
   PDF and Office editing. Some also run in the app suite. Its archive
   matched the built bundle on extraction. All 137 bindings resolved.
   The extracted libraries passed a repeat run of 25 Office tests.

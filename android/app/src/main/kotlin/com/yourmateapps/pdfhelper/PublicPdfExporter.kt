@@ -77,13 +77,11 @@ internal class PublicPdfExporter(private val context: Context) {
         requireFilesystemAccess()
         val file = File(publicPath)
         require(file.isFile) { "The saved copy is missing" }
+        val expected = exportSize(source, file.name)
         // Write beside it, then swap, so a failure never leaves half a file.
         val staging = File(file.parentFile, ".${file.name}.saving")
         try {
-            FileOutputStream(staging).use { target ->
-                source.inputStream().use { it.copyTo(target) }
-                target.fd.sync()
-            }
+            FileOutputStream(staging).use { copyInFull(source, it, expected) }
             if (!staging.renameTo(file)) throw IOException("The saved copy could not be replaced")
         } finally {
             staging.delete()
@@ -117,6 +115,7 @@ internal class PublicPdfExporter(private val context: Context) {
         if (name.isNullOrBlank() || relativePath.isNullOrBlank()) {
             throw IOException("Could not read the saved copy's location")
         }
+        val expected = exportSize(source, name, mimeType)
         // The collection the old row is in (Downloads or Files): its URI
         // without the row's id.
         val collection = Uri.Builder().scheme(old.scheme).authority(old.authority).apply {
@@ -130,7 +129,7 @@ internal class PublicPdfExporter(private val context: Context) {
         }) ?: throw IOException("Could not create the new copy")
         var steppedAside = false
         val result = try {
-            writeInFull(replacement, source)
+            writeInFull(replacement, source, expected)
             // The old copy moves out of the name's way instead of going, so
             // it is still there if anything below fails.
             val aside = ContentValues().apply {
@@ -167,19 +166,37 @@ internal class PublicPdfExporter(private val context: Context) {
         return result
     }
 
+    // An empty note or archive entry can be intentional. An empty PDF is
+    // never usable. On updates the public row identifies the document type,
+    // even when the working file has a temporary name.
+    private fun exportSize(source: File, name: String, mimeType: String? = null): Long {
+        val size = source.length()
+        val pdf = name.endsWith(".pdf", ignoreCase = true) ||
+            mimeType?.substringBefore(';')?.trim().equals("application/pdf", ignoreCase = true)
+        require(!pdf || size > 0) { "The PDF to save is empty" }
+        return size
+    }
+
+    private fun copyInFull(source: File, target: FileOutputStream, expected: Long) {
+        val copied = source.inputStream().use { it.copyTo(target) }
+        if (copied != expected || source.length() != expected) {
+            throw IOException("The document changed while it was being saved")
+        }
+        target.flush()
+        target.fd.sync()
+    }
+
     /** Copy [source] into the new row [uri], make sure it has reached the
      * disk, and check that all of it arrived. */
-    private fun writeInFull(uri: Uri, source: File) {
+    private fun writeInFull(uri: Uri, source: File, expected: Long) {
         val resolver = context.contentResolver
         val descriptor = resolver.openFileDescriptor(uri, "w")
             ?: throw IOException("The new copy could not be opened for writing")
         ParcelFileDescriptor.AutoCloseOutputStream(descriptor).use { target ->
-            source.inputStream().use { it.copyTo(target) }
-            target.flush()
-            target.fd.sync()
+            copyInFull(source, target, expected)
         }
         val written = resolver.openFileDescriptor(uri, "r")?.use { it.statSize } ?: -1L
-        if (written != source.length()) throw IOException("The new copy was not written in full")
+        if (written != expected) throw IOException("The new copy was not written in full")
     }
 
     /** "Report (previous version).pdf" for "Report.pdf": the name an old
@@ -315,6 +332,7 @@ internal class PublicPdfExporter(private val context: Context) {
         if (subfolder != null) requireValidSubfolder(subfolder)
         val source = File(sourcePath)
         require(source.isFile) { "The document to save is missing" }
+        val expected = exportSize(source, displayName, mimeType)
         val directory = if (location == "Documents") Environment.DIRECTORY_DOCUMENTS
             else Environment.DIRECTORY_DOWNLOADS
         val folderPath = if (subfolder == null) "DocHelper" else "DocHelper/$subfolder"
@@ -335,9 +353,7 @@ internal class PublicPdfExporter(private val context: Context) {
             val uri = resolver.insert(collection, values)
                 ?: throw IOException("Could not create the PDF in $location")
             try {
-                val output = resolver.openOutputStream(uri, "w")
-                    ?: throw IOException("Could not write the PDF in $location")
-                output.use { target -> source.inputStream().use { it.copyTo(target) } }
+                writeInFull(uri, source, expected)
                 val published = resolver.update(uri, ContentValues().apply {
                     put(MediaStore.MediaColumns.IS_PENDING, 0)
                 }, null, null)
@@ -386,7 +402,7 @@ internal class PublicPdfExporter(private val context: Context) {
             file = File(folder, "$base (${suffix++})" + if (extension.isEmpty()) "" else ".$extension")
         }
         try {
-            file.outputStream().use { target -> source.inputStream().use { it.copyTo(target) } }
+            file.outputStream().use { copyInFull(source, it, expected) }
             MediaScannerConnection.scanFile(context, arrayOf(file.absolutePath), arrayOf(mimeType), null)
             return mapOf("uri" to file.toURI().toString(), "name" to file.name, "publicPath" to file.absolutePath)
         } catch (error: Exception) {

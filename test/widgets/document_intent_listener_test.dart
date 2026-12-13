@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart' hide Intent;
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pdfhelper/main.dart';
 import 'package:pdfhelper/providers/theme_provider.dart';
@@ -117,6 +118,40 @@ void main() {
     expect(find.byType(SplashScreen, skipOffstage: false), findsNothing);
     expect(find.byType(HomeScreen, skipOffstage: false), findsNothing);
     expect(navigatorKey.currentState!.canPop(), isFalse);
+  });
+
+  testWidgets('Android navigation follows the system on a cold launch', (
+    tester,
+  ) async {
+    final platform = tester.platformDispatcher;
+    platform.platformBrightnessTestValue = Brightness.light;
+    addTearDown(platform.clearPlatformBrightnessTestValue);
+    tester.view.padding = const FakeViewPadding(bottom: 96);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(DocHelperApp(initialPdfPath: pdf('Navigation')));
+    await frames(tester);
+
+    void expectNavigation(Brightness icons) {
+      final style = SystemChrome.latestStyle!;
+      expect(style.systemNavigationBarIconBrightness, icons);
+      expect(style.systemNavigationBarContrastEnforced, isTrue);
+      final background = style.systemNavigationBarColor!;
+      expect(ThemeData.estimateBrightnessForColor(background), isNot(icons));
+    }
+
+    final theme = navigatorKey.currentContext!.read<ThemeProvider>();
+    expect(theme.isDarkMode, isTrue);
+    expectNavigation(Brightness.dark);
+    await tester.runAsync(() => theme.toggleTheme(false));
+    await frames(tester);
+    expectNavigation(Brightness.dark);
+    tester.view.padding = const FakeViewPadding(right: 96);
+    platform.platformBrightnessTestValue = Brightness.dark;
+    await frames(tester);
+    expectNavigation(Brightness.light);
+    await tester.runAsync(() => theme.toggleTheme(true));
+    await frames(tester);
+    expectNavigation(Brightness.light);
   });
 
   testWidgets('intent during splash removes its timer and opens directly', (

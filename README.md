@@ -228,6 +228,7 @@ overrides. Replace `linux` below with `macos` or `windows` as appropriate.
 
 ```sh
 flutter test -d linux integration_test/editor_workflows_test.dart
+flutter test -d linux integration_test/office_compatibility_test.dart
 flutter test -d linux integration_test/pdf_workflows_test.dart
 flutter test -d linux integration_test/ocr_test.dart
 ```
@@ -398,6 +399,36 @@ hashes and bundle hash. The check compares Dart symbol names to each of the
 18 packaged libraries. Run the editor and PDF workflows on a 16 KB device
 to check actual calls. Also try publishing to Downloads and Documents, then
 retry a failed public update and verify the edit appears exactly once.
+
+The Office integration tests create their own files in the app cache.
+They check Excel 4 conversion, the 1904 date system, named functions,
+chart values after undo and redo, and PowerPoint effects after editing
+and exporting a chart. They also verify that the original XLS is unchanged.
+
+To check actual MediaStore writes on a dedicated Android 10+ test device,
+run the following from the project root after building the Android engines.
+This installs the debug app and a separate instrumentation APK. The tests
+create and remove temporary files in Downloads and Documents.
+
+```sh
+flutter build apk --debug
+(cd android && ./gradlew :app:assembleDebugAndroidTest)
+adb -s "$ANDROID_DEVICE_ID" install -r -t build/app/outputs/flutter-apk/app-debug.apk
+adb -s "$ANDROID_DEVICE_ID" install -r -t build/app/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+python3 scripts/check_android_storage.py "$ANDROID_DEVICE_ID"
+```
+
+The script reports the API, architecture and page size. It checks every
+test result and the final count because adb can exit successfully even
+when a test fails. Add `--require-16k` on the 16 KB test device to reject
+a run on a 4 KB system before instrumentation starts. Use a dedicated test
+device because instrumentation stops the debug app and discards unsaved work.
+
+Check three-button navigation in portrait and landscape when Android uses
+the light theme and DocHelper uses the dark theme, then reverse the themes.
+With large text enabled, edit a chart title and rotate the screen while
+the keyboard is open. Also enter a multiline formula, save, close and
+reopen the workbook. Confirm both the formula and its result.
 
 Release builds require `android/key.properties`, or an external signing file
 selected through `ORG_GRADLE_PROJECT_signingPropertiesFile`. Missing signing

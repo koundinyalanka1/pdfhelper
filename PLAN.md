@@ -1573,6 +1573,24 @@ match:
   converting workbooks. Compare recalculated copies of four Apache POI
   Excel files with their original values in the optional import tests.
 
+- **2026-12-12.** Kept spreadsheet controls reachable with a large font,
+  an open keyboard and a rotated phone. Added regression tests for grid
+  scrolling, editing a chart and saving a multiline formula. Added device
+  workflows for legacy Excel conversion, linked charts, named functions,
+  PowerPoint builds and PDF output. See the release steps in the README
+  for Android public storage tests and the hand-off for device coverage.
+
+- **2026-12-13.** The Android storage instrumentation caught an empty
+  PDF being published. Reject empty PDFs on save and update, check the
+  copy against the source size before publishing it, and keep deliberate
+  blank text files valid. Added preservation tests for both cases.
+  Check individual MediaStore results on a named Android test device
+  with scripts/check_android_storage.py. Its --require-16k option rejects
+  other page sizes. The Android 15 emulator passed all 12 storage checks
+  and reopened an Excel 4 conversion from Downloads after a force stop.
+  Follow Android's theme for system navigation buttons, including when
+  a document opens directly. Check contrast in both orientations.
+
 ## Next steps (for the next session)
 
 Build and validate on macOS 14+ and Windows using the desktop checklist in

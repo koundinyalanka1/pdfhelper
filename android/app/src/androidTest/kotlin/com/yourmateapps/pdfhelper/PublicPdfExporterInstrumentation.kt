@@ -25,6 +25,8 @@ class PublicPdfExporterInstrumentation : Instrumentation() {
             "providerRenameDeleteAndLegacyRecovery" to ::mutatesProviderCopies,
             "staleUriCannotDeleteReplacementAtSamePath" to ::protectsReplacement,
             "invalidSourceAndNamesAreRejected" to ::rejectsInvalidInputs,
+            "emptyPdfCannotReplaceSavedCopy" to ::rejectsEmptyPdfUpdate,
+            "emptyTextCanBeSavedAndUpdated" to ::allowsEmptyText,
             "updateReplacesCopyWithoutTruncating" to ::updatesBySwappingRows,
             "staleUriAfterUpdateCannotReachReplacement" to ::protectsReplacementAfterUpdate,
             "updateOfMissingCopyChangesNothing" to ::refusesUpdateOfMissingCopy,
@@ -140,7 +142,7 @@ class PublicPdfExporterInstrumentation : Instrumentation() {
         }
     }
 
-    private fun rejectsInvalidInputs() = withFixture { file, _ ->
+    private fun rejectsInvalidInputs() = withFixture { file, published ->
         val exporter = PublicPdfExporter(targetContext)
         fun mustReject(block: () -> Unit) {
             var rejected = false
@@ -153,7 +155,57 @@ class PublicPdfExporterInstrumentation : Instrumentation() {
         mustReject { exporter.save(file.path, "", "Downloads") }
         mustReject { exporter.save(file.path, file.name, "Pictures") }
         file.writeBytes(byteArrayOf())
-        mustReject { exporter.save(file.path, file.name, "Downloads") }
+        mustReject {
+            published.add(Uri.parse(exporter.save(file.path, file.name, "Downloads").getValue("uri")))
+        }
+        mustReject {
+            val result = exporter.save(file.path, file.name, "Documents", "application/octet-stream")
+            published.add(Uri.parse(result.getValue("uri")))
+        }
+        check(rowsNamed(file.name) == 0) { "An empty PDF left a public copy" }
+    }
+
+    private fun rejectsEmptyPdfUpdate() = withFixture { file, published ->
+        val exporter = PublicPdfExporter(targetContext)
+        val original = file.readBytes()
+        val empty = File.createTempFile("blank-", ".tmp", targetContext.cacheDir)
+        try {
+            for (location in listOf("Downloads", "Documents")) {
+                val first = publish(file, location, published)
+                val uri = first.getValue("uri")
+                val result = try {
+                    exporter.update(uri, first.getValue("publicPath"), empty.path)
+                } catch (_: IllegalArgumentException) { null }
+                if (result != null) {
+                    published.remove(Uri.parse(uri))
+                    published.add(Uri.parse(result.getValue("uri")))
+                    error("An empty PDF replaced the saved copy in $location")
+                }
+                assertPublishedMetadata(first)
+                check(content(uri).contentEquals(original)) { "The saved PDF changed in $location" }
+            }
+        } finally {
+            empty.delete()
+        }
+    }
+
+    private fun allowsEmptyText() = withFixture { file, published ->
+        val exporter = PublicPdfExporter(targetContext)
+        val name = file.nameWithoutExtension + ".txt"
+        file.writeBytes(byteArrayOf())
+        val note = exporter.save(file.path, name, "Documents", "text/plain")
+        published.add(Uri.parse(note.getValue("uri")))
+        check(content(note.getValue("uri")).isEmpty())
+        file.writeText("Draft")
+        val draft = exporter.save(file.path, name, "Downloads", "text/plain")
+        val uri = draft.getValue("uri")
+        published.add(Uri.parse(uri))
+        file.writeBytes(byteArrayOf())
+        val blank = exporter.update(uri, draft.getValue("publicPath"), file.path)
+        published.remove(Uri.parse(uri))
+        published.add(Uri.parse(blank.getValue("uri")))
+        assertPublishedMetadata(blank)
+        check(content(blank.getValue("uri")).isEmpty()) { "Clearing a text file left old contents" }
     }
 
     private fun mutatesProviderCopies() = withFixture { file, published ->

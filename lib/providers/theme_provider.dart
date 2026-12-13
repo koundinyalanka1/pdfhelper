@@ -101,7 +101,6 @@ class ThemeProvider extends ChangeNotifier {
     }
 
     _isInitialized = true;
-    _updateSystemUI();
     notifyListeners();
   }
 
@@ -111,7 +110,6 @@ class ThemeProvider extends ChangeNotifier {
     _isDarkMode = isDark;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_themeKey, isDark);
-    _updateSystemUI();
     notifyListeners();
   }
 
@@ -278,20 +276,19 @@ class ThemeProvider extends ChangeNotifier {
     }
   }
 
-  void _updateSystemUI() {
-    SystemChrome.setSystemUIOverlayStyle(
-      SystemUiOverlayStyle(
-        statusBarColor: Colors.transparent,
-        statusBarIconBrightness: _isDarkMode
-            ? Brightness.light
-            : Brightness.dark,
-        systemNavigationBarColor: _isDarkMode
-            ? const Color(0xFF16213E)
-            : Colors.white,
-        systemNavigationBarIconBrightness: _isDarkMode
-            ? Brightness.light
-            : Brightness.dark,
-      ),
+  SystemUiOverlayStyle systemOverlayStyle(Brightness systemBrightness) {
+    // Android 15 draws the three-button background itself. Keep its icons
+    // and contrast protection on the system palette, even when the editor
+    // uses the opposite theme. The status bar sits over the editor.
+    final darkBar = systemBrightness == Brightness.dark;
+    return SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      statusBarIconBrightness: _isDarkMode ? Brightness.light : Brightness.dark,
+      systemNavigationBarColor: darkBar ? const Color(0xFF16213E) : Colors.white,
+      systemNavigationBarIconBrightness: darkBar
+          ? Brightness.light
+          : Brightness.dark,
+      systemNavigationBarContrastEnforced: true,
     );
   }
 
