@@ -20,9 +20,14 @@ import 'pdf_preview_screen.dart';
 import 'scan_edit_screen.dart';
 
 class ConvertScreen extends StatefulWidget {
-  const ConvertScreen({super.key, this.isActive = true});
+  const ConvertScreen({super.key, this.isActive = true, this.floatingButton});
 
   final bool isActive;
+
+  /// The button the home screen floats over every tab (the AI assistant's).
+  /// The camera's controls fill the bottom of this tab, where the Scaffold
+  /// would float it, so this tab places it just above them instead.
+  final Widget? floatingButton;
 
   @override
   State<ConvertScreen> createState() => _ConvertScreenState();
@@ -1147,104 +1152,124 @@ class _ConvertScreenState extends State<ConvertScreen>
             ),
           ),
 
-          // Bottom controls
+          // Bottom controls, with the home screen's floating button above
+          // them where there is one: above, rather than over the Pages
+          // button, at any text size.
           Positioned(
             bottom: 0,
             left: 0,
             right: 0,
-            child: Container(
-              padding: EdgeInsets.only(
-                bottom: bottomPadding + 20,
-                top: 25,
-                left: 30,
-                right: 30,
-              ),
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.bottomCenter,
-                  end: Alignment.topCenter,
-                  colors: [
-                    Colors.black.withValues(alpha: 0.85),
-                    Colors.transparent,
-                  ],
-                ),
-              ),
-              // The side buttons share what the shutter leaves, so their
-              // labels wrap instead of overflowing with large text.
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Center(
-                      child: _buildControlButton(
-                        icon: Icons.photo_library_rounded,
-                        label: 'Gallery',
-                        onTap: _pickFromGallery,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (widget.floatingButton case final button?)
+                  Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: Padding(
+                      // In from the edge as far as on the other tabs.
+                      padding: const EdgeInsetsDirectional.only(
+                        end: kFloatingActionButtonMargin,
+                        bottom: 8,
                       ),
+                      child: button,
                     ),
                   ),
-                  Semantics(
-                    label: _isCapturing
-                        ? 'Capturing, please wait'
-                        : 'Take photo',
-                    button: true,
-                    enabled: !_isCapturing,
-                    child: GestureDetector(
-                      onTap: _isCapturing ? null : _captureImage,
-                      child: Container(
-                        width: 75,
-                        height: 75,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          border: Border.all(color: Colors.white, width: 4),
-                        ),
-                        child: Container(
-                          margin: const EdgeInsets.all(4),
-                          decoration: BoxDecoration(
-                            color: _isCapturing
-                                ? Colors.grey
-                                : const Color(0xFF00D9FF),
-                            shape: BoxShape.circle,
+                Container(
+                  padding: EdgeInsets.only(
+                    bottom: bottomPadding + 20,
+                    top: 25,
+                    left: 30,
+                    right: 30,
+                  ),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.bottomCenter,
+                      end: Alignment.topCenter,
+                      colors: [
+                        Colors.black.withValues(alpha: 0.85),
+                        Colors.transparent,
+                      ],
+                    ),
+                  ),
+                  // The side buttons share what the shutter leaves, so their
+                  // labels wrap instead of overflowing with large text.
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Center(
+                          child: _buildControlButton(
+                            icon: Icons.photo_library_rounded,
+                            label: 'Gallery',
+                            onTap: _pickFromGallery,
                           ),
-                          child: _isCapturing
-                              ? const Center(
-                                  child: SizedBox(
-                                    width: 28,
-                                    height: 28,
-                                    child: CircularProgressIndicator(
-                                      color: Colors.white,
-                                      strokeWidth: 3,
-                                    ),
-                                  ),
-                                )
-                              : const Icon(
-                                  Icons.camera_alt_rounded,
-                                  color: Colors.white,
-                                  size: 32,
-                                ),
                         ),
                       ),
-                    ),
-                  ),
-                  Expanded(
-                    child: Center(
-                      child: _buildControlButton(
-                        icon: _capturedImages.isEmpty
-                            ? Icons.insert_drive_file_outlined
-                            : Icons.collections_rounded,
-                        label: _capturedImages.isEmpty
-                            ? 'Pages'
-                            : '${_capturedImages.length} Pages',
-                        onTap: _capturedImages.isEmpty
-                            ? null
-                            : _showPreviewSheet,
-                        badge: _capturedImages.isNotEmpty
-                            ? _capturedImages.length
-                            : null,
+                      Semantics(
+                        label: _isCapturing
+                            ? 'Capturing, please wait'
+                            : 'Take photo',
+                        button: true,
+                        enabled: !_isCapturing,
+                        child: GestureDetector(
+                          onTap: _isCapturing ? null : _captureImage,
+                          child: Container(
+                            width: 75,
+                            height: 75,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              border: Border.all(color: Colors.white, width: 4),
+                            ),
+                            child: Container(
+                              margin: const EdgeInsets.all(4),
+                              decoration: BoxDecoration(
+                                color: _isCapturing
+                                    ? Colors.grey
+                                    : const Color(0xFF00D9FF),
+                                shape: BoxShape.circle,
+                              ),
+                              child: _isCapturing
+                                  ? const Center(
+                                      child: SizedBox(
+                                        width: 28,
+                                        height: 28,
+                                        child: CircularProgressIndicator(
+                                          color: Colors.white,
+                                          strokeWidth: 3,
+                                        ),
+                                      ),
+                                    )
+                                  : const Icon(
+                                      Icons.camera_alt_rounded,
+                                      color: Colors.white,
+                                      size: 32,
+                                    ),
+                            ),
+                          ),
+                        ),
                       ),
-                    ),
+                      Expanded(
+                        child: Center(
+                          child: _buildControlButton(
+                            icon: _capturedImages.isEmpty
+                                ? Icons.insert_drive_file_outlined
+                                : Icons.collections_rounded,
+                            label: _capturedImages.isEmpty
+                                ? 'Pages'
+                                : '${_capturedImages.length} Pages',
+                            onTap: _capturedImages.isEmpty
+                                ? null
+                                : _showPreviewSheet,
+                            badge: _capturedImages.isNotEmpty
+                                ? _capturedImages.length
+                                : null,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
 

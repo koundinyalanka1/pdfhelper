@@ -119,7 +119,9 @@ evidence for each of these.
   localization and additional desktop/web builds.
 - Editing signed PDFs currently rewrites them and invalidates existing digital
   signatures. Signature-preserving incremental editing is separate work.
-- Ask AI stays disabled through `Features.ai`.
+- The on-device AI (Ask AI and the assistant's chat) is on through
+  `Features.ai`; downloading a model and answering on a phone are still to
+  be tried.
 
 ## Native build housekeeping
 

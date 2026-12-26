@@ -101,6 +101,30 @@ void main() {
     ];
   }
 
+  testWidgets('ask about a scan and return to its highlighted OCR passage', (
+    tester,
+  ) async {
+    await open(tester, source);
+    await tester.tap(find.byTooltip('Ask AI'));
+    await flush(tester, rounds: 25);
+    await tester.tap(find.text('Recognize text and ask'));
+    await flush(tester, rounds: 65);
+    final input = find.byType(TextField);
+    expect(input, findsOneWidget);
+    await tester.enterText(input, 'What is the invoice number?');
+    await tester.tap(find.byTooltip('Send'));
+    await flush(tester, rounds: 40);
+    final citation = find.widgetWithText(ActionChip, 'p. 1');
+    expect(citation, findsOneWidget);
+    await tester.ensureVisible(citation);
+    await tester.tap(citation);
+    await flush(tester);
+    expect(find.byType(PdfViewerScreen), findsOneWidget);
+    expect(find.text('1/1'), findsOneWidget);
+    expect(find.byTooltip('Close find'), findsOneWidget);
+    expect(selectableText(tester), contains(scanText));
+  });
+
   testWidgets('a scan is recognized in place and kept in the app', (
     tester,
   ) async {

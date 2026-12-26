@@ -1,3 +1,5 @@
+import '../config/features.dart';
+
 /// The app's top-level destinations.
 ///
 /// Four, rather than one tab per feature. Every document operation now lives
@@ -12,6 +14,12 @@ class HomeTabs {
   static const int scan = 2;
   static const int settings = 3;
   static const int count = 4;
+
+  /// Room a tab leaves under its scrolling content, so the last item can be
+  /// scrolled clear of the AI button the home screen floats over every tab:
+  /// the button's 56 dp, its 16 dp margin and a 24 dp gap. With the AI off
+  /// there is no button, and a plain 24 dp end margin is left.
+  static const double fabClearance = Features.ai ? 96 : 24;
 }
 
 /// A document operation that opens *over* the tab scaffold instead of living

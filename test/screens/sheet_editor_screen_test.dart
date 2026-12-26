@@ -314,6 +314,29 @@ void main() {
     expect(file.readAsBytesSync(), before);
   }, skip: !available);
 
+  testWidgets('a spreadsheet citation selects its sheet and range', (
+    tester,
+  ) async {
+    late String path;
+    late String sheet;
+    await tester.runAsync(() async {
+      path = await makeBook();
+      final book = await SheetCore.open(path);
+      sheet = book.info().sheets.first.name;
+      book.close();
+    });
+    await tester.pumpWidget(
+      app(SheetEditorScreen(path: path, sourceRange: '$sheet!A2:C3')),
+    );
+    await until(tester, find.byType(SheetGrid));
+    await tester.pump();
+    final range = tester
+        .widget<SheetGrid>(find.byType(SheetGrid))
+        .controller
+        .selection;
+    expect([range.r0, range.c0, range.r1, range.c1], [1, 0, 2, 2]);
+  }, skip: !available);
+
   testWidgets('says why when the file cannot be opened', (tester) async {
     await tester.pumpWidget(
       app(SheetEditorScreen(path: '${root.path}/missing.xlsx')),

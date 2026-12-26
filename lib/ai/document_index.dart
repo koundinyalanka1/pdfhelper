@@ -10,7 +10,12 @@ import 'package:flutter_word_core/flutter_word_core.dart';
 import '../models/doc_kind.dart';
 import '../services/pdf_core_service.dart';
 import '../utils/format_utils.dart';
+import '../services/recognized_text_store.dart';
 import 'ai_model.dart';
+
+class ScanNeedsText extends AiException {
+  ScanNeedsText() : super('Recognize the printed text to ask about this scan.');
+}
 
 /// A chunk plus its retrieval score.
 class ScoredChunk {
@@ -34,6 +39,7 @@ class AiDocumentIndex {
   static Future<AiDocumentIndex> build(
     String pdfPath, {
     String password = '',
+    RecognizedText? recognized,
     int maxChars = 1200,
     int overlap = 150,
   }) async {
@@ -43,19 +49,47 @@ class AiDocumentIndex {
       maxChars: maxChars,
       overlap: overlap,
     );
-    if (!export.hasTextLayer) {
-      throw AiException(
-        'This PDF has no text layer — it looks like a scan. '
-        'OCR is needed before the assistant can read it.',
-      );
+    final kept =
+        recognized ??
+        (password.isEmpty && export.pages.any((p) => p.trim().isEmpty)
+            ? await RecognizedTextStore.load(
+                pdfPath,
+                pageCount: export.pageCount,
+              )
+            : RecognizedText.none);
+    final chunks = <AiChunk>[];
+    final pages = <String>[];
+    for (var i = 0; i < export.pages.length; i++) {
+      final native = export.pages[i];
+      final text = native.trim().isEmpty
+          ? kept.pages[i]?.layout?.text ?? native
+          : native;
+      pages.add(text);
+      for (final part in _splitText(text, maxChars, overlap)) {
+        chunks.add(
+          AiChunk(id: chunks.length, pageStart: i, pageEnd: i, text: part),
+        );
+      }
     }
-    return _index(export, DocKind.pdf);
+    if (chunks.isEmpty) throw ScanNeedsText();
+    return _index(
+      AiExport(
+        schema: export.schema,
+        pageCount: export.pageCount,
+        title: export.title ?? documentDisplayName(pdfPath),
+        author: export.author,
+        pages: pages,
+        chunks: chunks,
+      ),
+      DocKind.pdf,
+    );
   }
 
   /// Build an index from ANY supported document format using its Rust engine.
   static Future<AiDocumentIndex> buildAny(
     String path, {
     String password = '',
+    RecognizedText? recognized,
     int maxChars = 1200,
     int overlap = 150,
   }) async {
@@ -64,6 +98,7 @@ class AiDocumentIndex {
       return build(
         path,
         password: password,
+        recognized: recognized,
         maxChars: maxChars,
         overlap: overlap,
       );
@@ -115,24 +150,42 @@ class AiDocumentIndex {
                   break sheets;
                 }
                 final win = book.window(s, row, col, math.min(row + 127, used.r1), math.min(col + 31, used.c1));
-                final buf = StringBuffer('Sheet "${sheet.name}":\n');
-                for (final cell in win.cells) {
-                  final field = '${cellName(cell.row, cell.col)}=${cell.text}\n';
-                  if (field.length > remaining) {
-                    buf.write(field.substring(0, remaining));
-                    remaining = 0;
-                    warning = partial;
-                    break;
-                  }
-                  remaining -= field.length;
-                  buf.write(field);
+                final byRow = <int, List<GridCell>>{};
+                for (final c in win.cells) {
+                  (byRow[c.row] ??= []).add(c);
                 }
-                if (win.cells.isNotEmpty) {
-                  for (final part in _splitText(buf.toString(), maxChars, overlap)) {
-                    chunks.add(AiChunk(id: id++, pageStart: s, pageEnd: s, text: part));
+                for (final r in byRow.keys.toList()..sort()) {
+                  final cells = byRow[r]!..sort((a, b) => a.col.compareTo(b.col));
+                  final fields = <String>[];
+                  var last = cells.first.col;
+                  for (final cell in cells) {
+                    final field = '${cellName(r, cell.col)}=${cell.text}';
+                    last = cell.col;
+                    if (field.length > remaining) {
+                      fields.add(field.substring(0, remaining));
+                      remaining = 0;
+                      warning = partial;
+                      break;
+                    }
+                    remaining -= field.length;
+                    fields.add(field);
                   }
+                  final from = cellName(r, cells.first.col);
+                  final to = cellName(r, last);
+                  final range = from == to ? from : '$from:$to';
+                  for (final part in _splitText(fields.join(' | '), maxChars, overlap)) {
+                    chunks.add(
+                      AiChunk(
+                        id: id++,
+                        pageStart: s,
+                        pageEnd: s,
+                        text: part,
+                        sourceLabel: '${sheet.name}!$range',
+                      ),
+                    );
+                  }
+                  if (warning != null) break sheets;
                 }
-                if (warning != null) break sheets;
                 await Future<void>.delayed(Duration.zero);
               }
             }
@@ -413,7 +466,7 @@ const Set<String> _stopWords = {
 };
 
 List<String> tokenize(String text) {
-  return RegExp(r"[a-z0-9][a-z0-9'\-]*")
+  return RegExp(r"[\p{L}\p{N}][\p{L}\p{M}\p{N}'\-]*", unicode: true)
       .allMatches(text.toLowerCase())
       .map((m) => m.group(0)!)
       .where((t) => t.length > 1 && !_stopWords.contains(t))

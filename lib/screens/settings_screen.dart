@@ -5,6 +5,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../models/home_tabs.dart';
 import '../providers/theme_provider.dart';
 import '../services/permission_service.dart';
 import '../services/ads_service.dart';
@@ -139,7 +140,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ),
       body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, HomeTabs.fabClearance),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

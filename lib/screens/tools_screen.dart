@@ -283,7 +283,7 @@ class _ToolsScreenState extends State<ToolsScreen>
       ),
       body: SafeArea(
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, HomeTabs.fabClearance),
           children: [
             _buildDocumentCard(),
             if (_error != null) ...[const SizedBox(height: 12), _buildError()],

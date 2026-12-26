@@ -6,11 +6,20 @@ import 'package:provider/provider.dart';
 
 import '../ai/doc_tools.dart';
 
+import '../ai/ai_chat_store.dart';
 import '../ai/ai_model.dart';
 import '../ai/ai_service.dart';
+import '../ai/document_index.dart';
+import '../services/pdf_core_service.dart';
+import '../services/recognized_text_store.dart';
+import 'pdf_viewer_screen.dart';
+import 'sheet_editor_screen.dart';
 import '../models/doc_kind.dart';
 import '../providers/theme_provider.dart';
 import '../services/document_router.dart';
+import '../utils/format_utils.dart';
+import '../widgets/chat_markdown.dart';
+import 'ai_chats_screen.dart';
 import 'ai_models_screen.dart';
 
 /// On-device AI assistant powered by Gemma 4 E2B (LiteRT-LM) + DocHelper's
@@ -22,16 +31,32 @@ import 'ai_models_screen.dart';
 ///   Archive file.
 /// - **Assistant mode** (no path): multilingual chat, document discovery,
 ///   creating/editing files with Rust tools, and optional internet search.
+///
+/// Answers are drawn as formatted text ([ChatMarkdown]). Every chat is kept
+/// on the phone ([AiChatStore]); "Previous chats" lists them, and one opened
+/// from there can be read and carried on.
 class AiScreen extends StatefulWidget {
   const AiScreen({
     super.key,
     String? pdfPath,
     String? documentPath,
     this.password = '',
+    this.visiblePage,
+    this.selection,
+    this.recognized,
+    this.onRecognized,
+    this.onPdfSource,
+    this.onSheetSource,
   }) : documentPath = documentPath ?? pdfPath;
 
   final String? documentPath;
   final String password;
+  final int? visiblePage;
+  final String? selection;
+  final RecognizedText? recognized;
+  final ValueChanged<RecognizedText>? onRecognized;
+  final void Function(int page, String quote)? onPdfSource;
+  final bool Function(String range)? onSheetSource;
 
   bool get hasDocument => documentPath != null && documentPath!.isNotEmpty;
 
@@ -44,16 +69,38 @@ class _AiScreenState extends State<AiScreen> {
 
   final _controller = TextEditingController();
   final _scrollController = ScrollController();
-  final List<AiMessage> _messages = [];
+
+  /// The document the chat is about, or null in the assistant's own chat. A
+  /// chat opened again from the list can be about another document.
+  late String? _documentPath = widget.hasDocument ? widget.documentPath : null;
+  late String _password = widget.password;
+
+  /// The conversation on screen, kept after every answer.
+  late AiChat _chat = AiChat.start(documentPath: _documentPath);
+  List<AiMessage> get _messages => _chat.messages;
+
+  /// The model does not hold what was said before: the chat was opened
+  /// again, or the model or its tools changed. The next message takes a
+  /// recap of it along ([AiService.withRecap]).
+  bool _needsRecap = false;
+
+  /// A note above the chat: a reopened chat's document could not be opened.
+  String? _notice;
 
   bool _isPreparing = true;
   bool _isGenerating = false;
   bool _webSearchEnabled = false;
   String _status = 'Starting AI…';
   String? _error;
+  bool _needsOcr = false;
+  bool _explainedSelection = false;
+  late RecognizedText? _recognized = widget.recognized;
+  bool get _originalDocument => _documentPath == widget.documentPath;
   Completer<void>? _cancel;
 
   AppColors _colors = AppColors(false);
+
+  bool get _hasDocument => _documentPath != null;
 
   @override
   void initState() {
@@ -70,12 +117,17 @@ class _AiScreenState extends State<AiScreen> {
     super.dispose();
   }
 
-  Future<void> _prepare() async {
+  /// Load the model, and the document when the chat is about one. Called
+  /// with [_isPreparing] already set.
+  Future<void> _prepare({bool force = false}) async {
+    final path = _documentPath;
     try {
-      if (widget.hasDocument) {
+      if (path != null) {
         await AiService.instance.openDocument(
-          widget.documentPath!,
-          password: widget.password,
+          path,
+          password: _password,
+          recognized: _recognized,
+          force: force,
           onProgress: (stage) {
             if (mounted) setState(() => _status = stage);
           },
@@ -84,28 +136,110 @@ class _AiScreenState extends State<AiScreen> {
         AiService.instance.closeDocument();
         await AiService.instance.ensureModel();
       }
-      if (mounted) setState(() => _isPreparing = false);
-    } on AiException catch (e) {
-      if (mounted) {
+      if (!mounted) return;
+      setState(() => _isPreparing = false);
+      if (!_explainedSelection &&
+          _originalDocument &&
+          widget.selection?.isNotEmpty == true) {
+        _explainedSelection = true;
+        await _send('Explain this selection.');
+      }
+    } catch (e) {
+      if (!mounted) return;
+      if (e is ScanNeedsText) {
         setState(() {
+          _needsOcr = true;
           _isPreparing = false;
           _error = e.message;
         });
+        return;
       }
+      if (path != null && _messages.isNotEmpty) {
+        // A chat opened again stays readable, and goes on without its
+        // document: moved, deleted, or locked with a password (passwords
+        // are never kept).
+        setState(() {
+          _documentPath = null;
+          _notice =
+              'Could not open ${documentDisplayName(path)}, so this chat goes '
+              'on without it.';
+        });
+        await _prepare();
+        return;
+      }
+      setState(() {
+        _isPreparing = false;
+        _error = e is AiException ? e.message : 'Could not prepare AI: $e';
+      });
+    }
+  }
+
+  Future<void> _recognizeForChat() async {
+    final path = _documentPath;
+    if (_isPreparing || path == null) return;
+    setState(() {
+      _isPreparing = true;
+      _status = 'Recognizing text…';
+    });
+    try {
+      final pages = await PdfCoreService.recognizeText(
+        path,
+        password: _password,
+        isCancelled: () => !mounted || _documentPath != path,
+        onProgress: (done, total) {
+          if (mounted) {
+            setState(() => _status = 'Recognizing text · $done / $total');
+          }
+        },
+      );
+      if (!mounted || _documentPath != path) return;
+      final found = RecognizedText(
+        pages: {
+          for (final page in pages)
+            if (page.layout?.hasText == true) page.page - 1: page,
+        },
+        skipped: {
+          for (final page in pages)
+            if (page.layout?.hasText != true) page.page - 1,
+        },
+      );
+      if (found.pages.isEmpty) {
+        throw AiException('No readable printed text was found.');
+      }
+      _recognized = found;
+      if (_originalDocument) widget.onRecognized?.call(found);
+      setState(() {
+        _error = null;
+        _needsOcr = false;
+      });
+      await _prepare();
     } catch (e) {
-      if (mounted) {
+      if (mounted && _documentPath == path) {
         setState(() {
           _isPreparing = false;
-          _error = 'Could not prepare AI: $e';
+          _error = e is AiException
+              ? e.message
+              : 'Could not recognize text: $e';
         });
       }
     }
   }
 
   Future<void> _send(String question, {bool summarize = false}) async {
-    if (_isGenerating) return;
+    if (_isGenerating || _isPreparing) return;
     final trimmed = question.trim();
     if (!summarize && trimmed.isEmpty) return;
+
+    final chat = _chat;
+    final previousQuestion = chat.messages
+        .where((turn) => turn.role == AiRole.user)
+        .lastOrNull?.text;
+    final earlier = _needsRecap
+        ? List<AiMessage>.of(chat.messages)
+        : const <AiMessage>[];
+    // A summary is written outside the model's chat, so the chat does not
+    // know it: the question after it takes a recap along.
+    _needsRecap = summarize;
 
     _controller.clear();
     final answer = AiMessage(
@@ -113,15 +247,17 @@ class _AiScreenState extends State<AiScreen> {
       text: '',
       tools: <AiToolRecord>[],
       isStreaming: true,
+      persistQuotes: _password.isEmpty,
     );
     setState(() {
-      _messages.add(
+      chat.messages.add(
         AiMessage(
           role: AiRole.user,
           text: summarize ? 'Summarize this document' : trimmed,
         ),
       );
-      _messages.add(answer);
+      chat.messages.add(answer);
+      chat.updatedAt = DateTime.now();
       _isGenerating = true;
     });
     _scrollToEnd();
@@ -131,10 +267,11 @@ class _AiScreenState extends State<AiScreen> {
 
     try {
       final Stream<String> stream;
-      if (summarize && widget.hasDocument) {
+      if (summarize && _hasDocument) {
         stream = AiService.instance.summarize(
           cancelled: cancel.future,
           onCitations: (c) => answer.citations = c,
+          onQuotes: (q) => answer.quotes = q,
         );
       } else {
         stream = AiService.instance.sendMessage(
@@ -163,8 +300,13 @@ class _AiScreenState extends State<AiScreen> {
             );
             return mounted && !cancel.isCompleted && approved == true;
           },
+          earlier: earlier,
+          previousQuestion: previousQuestion,
+          visiblePage: _originalDocument ? widget.visiblePage : null,
+          selection: _originalDocument ? widget.selection : null,
           cancelled: cancel.future,
           onCitations: (c) => answer.citations = c,
+          onQuotes: (q) => answer.quotes = q,
           onToolUpdate: (tool) {
             if (!mounted) return;
             setState(() {
@@ -187,14 +329,13 @@ class _AiScreenState extends State<AiScreen> {
     } catch (e) {
       answer.text = 'Something went wrong: $e';
     } finally {
-      if (mounted) {
-        setState(() {
-          answer.isStreaming = false;
-          _isGenerating = false;
-        });
-      }
+      answer.isStreaming = false;
+      chat.updatedAt = DateTime.now();
+      if (mounted) setState(() => _isGenerating = false);
       if (!cancel.isCompleted) cancel.complete();
-      _cancel = null;
+      if (identical(_cancel, cancel)) _cancel = null;
+      // Kept as far as it got, even when the screen closed mid-answer.
+      unawaited(AiChatStore.instance.save(chat));
     }
   }
 
@@ -205,9 +346,57 @@ class _AiScreenState extends State<AiScreen> {
   Future<void> _newChat() async {
     if (_isGenerating) _stop();
     await AiService.instance.resetConversation();
-    if (mounted) {
-      setState(() => _messages.clear());
+    if (!mounted) return;
+    setState(() {
+      _chat = AiChat.start(documentPath: _documentPath);
+      _needsRecap = false;
+      _notice = null;
+    });
+  }
+
+  Future<void> _openChats() async {
+    var deletedOnScreen = false;
+    final picked = await Navigator.push<AiChat>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => AiChatsScreen(
+          currentId: _chat.id,
+          onCurrentDeleted: () => deletedOnScreen = true,
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (picked != null) {
+      await _loadChat(picked);
+    } else if (deletedOnScreen) {
+      await _newChat();
     }
+  }
+
+  /// Show [chat] to read and carry on, with its document when it has one.
+  Future<void> _loadChat(AiChat chat) async {
+    if (_isGenerating) _stop();
+    await AiService.instance.resetConversation();
+    if (!mounted) return;
+    final path = chat.documentPath;
+    final sameDocument = path == _documentPath;
+    setState(() {
+      _chat = chat;
+      _needsRecap = chat.messages.isNotEmpty;
+      _notice = null;
+      if (!sameDocument) {
+        _documentPath = path;
+        _recognized = _originalDocument ? widget.recognized : null;
+        _needsOcr = false;
+        // Passwords are never kept; only this screen's own document has one.
+        _password = path == widget.documentPath ? widget.password : '';
+        _isPreparing = true;
+        _error = null;
+        _status = 'Starting AI…';
+      }
+    });
+    if (!sameDocument) await _prepare();
+    _scrollToEnd();
   }
 
   Future<void> _openModels() async {
@@ -219,12 +408,13 @@ class _AiScreenState extends State<AiScreen> {
       await AiService.instance.ensureModel(reload: true);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not load model: $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Could not load model: $e')));
       }
     }
-    if (mounted) setState(() {});
+    // A model loaded afresh starts without the conversation.
+    if (mounted) setState(() => _needsRecap = _messages.isNotEmpty);
   }
 
   void _scrollToEnd() {
@@ -241,11 +431,9 @@ class _AiScreenState extends State<AiScreen> {
   @override
   Widget build(BuildContext context) {
     _colors = AppColors.of(context);
-    final docKind = widget.hasDocument
-        ? DocKind.ofPath(widget.documentPath!)
-        : null;
-    final title = docKind != null
-        ? 'Ask this ${docKind.label}'
+    final path = _documentPath;
+    final title = path != null
+        ? 'Ask this ${DocKind.ofPath(path).label}'
         : 'DocHelper AI';
 
     return Scaffold(
@@ -261,23 +449,35 @@ class _AiScreenState extends State<AiScreen> {
         actions: [
           IconButton(
             tooltip: _webSearchEnabled
-                ? 'Web search on (tap for offline)'
+                ? 'Web search on (tap to stay local)'
                 : 'Web search off (tap to enable)',
             icon: Icon(
-              _webSearchEnabled ? Icons.public_rounded : Icons.public_off_rounded,
+              _webSearchEnabled
+                  ? Icons.public_rounded
+                  : Icons.public_off_rounded,
             ),
             color: _webSearchEnabled ? _accent : _colors.textSecondary,
             onPressed: () {
-              setState(() => _webSearchEnabled = !_webSearchEnabled);
+              setState(() {
+                _webSearchEnabled = !_webSearchEnabled;
+                // Other tools mean a new session for the model.
+                _needsRecap = _messages.isNotEmpty;
+              });
             },
           ),
           if (_messages.isNotEmpty)
             IconButton(
               tooltip: 'New chat',
-              icon: const Icon(Icons.refresh_rounded),
+              icon: const Icon(Icons.add_comment_outlined),
               color: _colors.textSecondary,
               onPressed: _newChat,
             ),
+          IconButton(
+            tooltip: 'Previous chats',
+            icon: const Icon(Icons.history_rounded),
+            color: _colors.textSecondary,
+            onPressed: _openChats,
+          ),
           IconButton(
             tooltip: 'AI model',
             icon: const Icon(Icons.memory_rounded),
@@ -289,6 +489,7 @@ class _AiScreenState extends State<AiScreen> {
       body: Column(
         children: [
           if (!_isPreparing && _error == null) _buildModelBanner(),
+          if (_notice case final notice?) _buildNotice(notice),
           Expanded(child: _buildBody()),
           if (_error == null) _buildComposer(),
         ],
@@ -300,7 +501,7 @@ class _AiScreenState extends State<AiScreen> {
     final service = AiService.instance;
     final index = service.index;
     final fallback = service.isUsingFallbackModel;
-    final modeTag = _webSearchEnabled ? ' · Web search ON' : ' · Offline';
+    final modeTag = _webSearchEnabled ? ' · Web search ON' : ' · Local';
     return InkWell(
       onTap: fallback ? _openModels : null,
       child: Container(
@@ -331,6 +532,36 @@ class _AiScreenState extends State<AiScreen> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildNotice(String notice) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(16, 8, 4, 8),
+      color: _colors.cardBackground,
+      child: Row(
+        children: [
+          Icon(
+            Icons.info_outline_rounded,
+            size: 16,
+            color: _colors.textSecondary,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              notice,
+              style: TextStyle(color: _colors.textSecondary, fontSize: 12.5),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Dismiss',
+            icon: const Icon(Icons.close_rounded, size: 18),
+            color: _colors.textTertiary,
+            onPressed: () => setState(() => _notice = null),
+          ),
+        ],
       ),
     );
   }
@@ -366,6 +597,11 @@ class _AiScreenState extends State<AiScreen> {
                 textAlign: TextAlign.center,
                 style: TextStyle(color: _colors.textSecondary, fontSize: 14),
               ),
+              if (_needsOcr)
+                FilledButton(
+                  onPressed: _recognizeForChat,
+                  child: const Text('Recognize text and ask'),
+                ),
             ],
           ),
         ),
@@ -421,7 +657,7 @@ class _AiScreenState extends State<AiScreen> {
           style: TextStyle(color: _colors.textTertiary, fontSize: 12.5),
         ),
         const SizedBox(height: 24),
-        if (widget.hasDocument) ...[
+        if (_hasDocument) ...[
           FilledButton.icon(
             onPressed: () => _send('', summarize: true),
             icon: const Icon(Icons.summarize_rounded, size: 18),
@@ -434,34 +670,134 @@ class _AiScreenState extends State<AiScreen> {
           const SizedBox(height: 20),
         ],
         Text(
-          widget.hasDocument ? 'Or ask or edit' : 'Try asking',
+          _hasDocument ? 'Or ask or edit' : 'Try asking',
           style: TextStyle(color: _colors.textSecondary, fontSize: 13),
         ),
         const SizedBox(height: 10),
-        ...AiService.instance.suggestedQuestions().map(
-          (question) => Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: OutlinedButton(
-              onPressed: () => _send(question),
-              style: OutlinedButton.styleFrom(
-                alignment: Alignment.centerLeft,
-                foregroundColor: _colors.textPrimary,
-                side: BorderSide(color: _colors.divider),
-                minimumSize: const Size.fromHeight(44),
-              ),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text(question, style: const TextStyle(fontSize: 13.5)),
+        ...AiService.instance
+            .suggestedQuestions(
+              hasSelection:
+                  _originalDocument && (widget.selection?.isNotEmpty ?? false),
+            )
+            .map(
+              (question) => Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: OutlinedButton(
+                  onPressed: () => _send(question),
+                  style: OutlinedButton.styleFrom(
+                    alignment: Alignment.centerLeft,
+                    foregroundColor: _colors.textPrimary,
+                    side: BorderSide(color: _colors.divider),
+                    minimumSize: const Size.fromHeight(44),
+                  ),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      question,
+                      style: const TextStyle(fontSize: 13.5),
+                    ),
+                  ),
+                ),
               ),
             ),
-          ),
-        ),
       ],
+    );
+  }
+
+  Future<void> _openCitation(String label, String quote) async {
+    final path = _documentPath;
+    if (path == null) return;
+    final kind = DocKind.ofPath(path);
+    if (kind == DocKind.pdf) {
+      final match = RegExp(r'^pp?\. (\d+)').firstMatch(label);
+      final page = int.tryParse(match?.group(1) ?? '');
+      if (page != null) {
+        if (_originalDocument && widget.onPdfSource != null) {
+          Navigator.pop(context);
+          widget.onPdfSource!(page, quote);
+        } else {
+          await Navigator.push<void>(
+            context,
+            MaterialPageRoute(
+              builder: (_) => PdfViewerScreen(
+                pdfPath: path,
+                password: _password,
+                sourcePage: page,
+                sourceQuote: quote,
+                sourceText: _recognized,
+              ),
+            ),
+          );
+        }
+        return;
+      }
+    }
+    if (kind == DocKind.sheet && label.contains('!')) {
+      if (_originalDocument && widget.onSheetSource?.call(label) == true) {
+        Navigator.pop(context);
+        return;
+      }
+      await Navigator.push<void>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => SheetEditorScreen(path: path, sourceRange: label),
+        ),
+      );
+      if (mounted) {
+        setState(() => _isPreparing = true);
+        _needsRecap = _messages.isNotEmpty;
+        await _prepare(force: true);
+      }
+      return;
+    }
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(label),
+        content: quote.isEmpty ? null : SelectableText(quote),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.pop(ctx);
+              DocumentRouter.open(context, path);
+            },
+            child: const Text('Open document'),
+          ),
+        ],
+      ),
     );
   }
 
   Widget _buildMessage(AiMessage message) {
     final isUser = message.role == AiRole.user;
+    final Widget text;
+    if (isUser) {
+      // What was typed is shown as typed: a "*" there is not formatting.
+      text = SelectableText(
+        message.text,
+        style: const TextStyle(color: Colors.white, fontSize: 14, height: 1.45),
+      );
+    } else if (message.text.isEmpty) {
+      text = Text(
+        message.isStreaming
+            ? (message.tools.isNotEmpty ? 'Running tools…' : 'Thinking…')
+            : 'Stopped before answering.',
+        style: TextStyle(
+          color: _colors.textSecondary,
+          fontSize: 14,
+          height: 1.45,
+          fontStyle: message.isStreaming ? null : FontStyle.italic,
+        ),
+      );
+    } else {
+      text = SelectionArea(
+        child: ChatMarkdown(
+          message.text,
+          color: _colors.textPrimary,
+          dark: _colors.isDark,
+        ),
+      );
+    }
     return Align(
       alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(
@@ -484,22 +820,11 @@ class _AiScreenState extends State<AiScreen> {
               Wrap(
                 spacing: 6,
                 runSpacing: 6,
-                children: [
-                  for (final t in message.tools) _buildToolPill(t),
-                ],
+                children: [for (final t in message.tools) _buildToolPill(t)],
               ),
               const SizedBox(height: 8),
             ],
-            SelectableText(
-              message.text.isEmpty && message.isStreaming
-                  ? (message.tools.isNotEmpty ? 'Running tools…' : 'Thinking…')
-                  : message.text,
-              style: TextStyle(
-                color: isUser ? Colors.white : _colors.textPrimary,
-                fontSize: 14,
-                height: 1.45,
-              ),
-            ),
+            text,
             if (message.citations.isNotEmpty) ...[
               const SizedBox(height: 8),
               Wrap(
@@ -507,22 +832,10 @@ class _AiScreenState extends State<AiScreen> {
                 runSpacing: 6,
                 children: message.citations
                     .map(
-                      (citation) => Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 7,
-                          vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: _accent.withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          citation,
-                          style: const TextStyle(
-                            color: _accent,
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w600,
-                          ),
+                      (citation) => ActionChip(
+                        label: Text(citation),
+                        onPressed: _isGenerating ? null : () => _openCitation(
+                          citation, message.quotes[citation] ?? '',
                         ),
                       ),
                     )
@@ -538,7 +851,11 @@ class _AiScreenState extends State<AiScreen> {
                   padding: EdgeInsets.zero,
                   constraints: const BoxConstraints(),
                   onPressed: () {
-                    Clipboard.setData(ClipboardData(text: message.text));
+                    // Plain text, without the Markdown's # and **, for
+                    // pasting into a message or a letter.
+                    Clipboard.setData(
+                      ClipboardData(text: ChatMarkdown.plainText(message.text)),
+                    );
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(content: Text('Answer copied')),
                     );
@@ -582,7 +899,9 @@ class _AiScreenState extends State<AiScreen> {
           const SizedBox(width: 4),
           Flexible(
             child: Text(
-              tool.summary.isEmpty ? tool.name : '${tool.name}: ${tool.summary}',
+              tool.summary.isEmpty
+                  ? tool.name
+                  : '${tool.name}: ${tool.summary}',
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 color: color,
@@ -649,7 +968,7 @@ class _AiScreenState extends State<AiScreen> {
                 maxLines: 4,
                 style: TextStyle(color: _colors.textPrimary, fontSize: 14),
                 decoration: InputDecoration(
-                  hintText: widget.hasDocument
+                  hintText: _hasDocument
                       ? 'Ask or edit this document…'
                       : 'Ask anything, edit a file, or search the web…',
                   hintStyle: TextStyle(color: _colors.textTertiary),
@@ -668,6 +987,7 @@ class _AiScreenState extends State<AiScreen> {
             ),
             const SizedBox(width: 8),
             IconButton.filled(
+              tooltip: _isGenerating ? 'Stop' : 'Send',
               onPressed: _isPreparing
                   ? null
                   : _isGenerating

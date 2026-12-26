@@ -9,7 +9,7 @@
 #   bash scripts/build_libs.sh android              # jniLibs (arm64-v8a, armeabi-v7a, x86_64)
 #   bash scripts/build_libs.sh host                 # this machine, for flutter test (Linux: PDF too)
 #   bash scripts/build_libs.sh macos [--host]       # dylibs (Mac); --host is this Mac's arch only
-#   bash scripts/build_libs.sh ios --with-pdf       # the PDF XCFramework (only PDF has an iOS library)
+#   bash scripts/build_libs.sh ios [--with-pdf]     # XCFrameworks for iPhones and the simulator
 #   bash scripts/build_libs.sh test [--with-pdf]    # cargo tests: doc_common and the engines
 #   bash scripts/build_libs.sh fuzz [--only a,b]    # bounded verification (needs Python 3)
 #   eval "$(bash scripts/build_libs.sh env)"        # *_CORE_LIB_PATH for flutter test
@@ -274,7 +274,7 @@ check_prerequisites() {
     fi
     if wants macos && [[ $HOST_ONLY -eq 0 || $WITH_PDF -eq 1 ]]; then need_targets "${MACOS_TARGETS[@]}"; fi
     if wants host && [[ $WITH_PDF -eq 1 ]]; then need_targets "${MACOS_TARGETS[@]}"; fi
-    if wants ios && [[ $WITH_PDF -eq 1 ]]; then
+    if wants ios; then
       has xcodebuild || problem "xcodebuild is missing; iOS builds need the full Xcode." "Install Xcode from the App Store, then: sudo xcode-select -s /Applications/Xcode.app"
       need_targets "${IOS_TARGETS[@]}"
     fi
@@ -371,23 +371,33 @@ build_macos() {
   if [[ $HOST_ONLY -eq 1 && "$1" != "pdf" ]]; then build_macos_dylib "$1" host; else build_macos_dylib "$1" universal; fi
 }
 
+# A static XCFramework for iPhones and the simulator (arm64 and x86_64),
+# named after the engine (TextFfi, PdfFfi...). The plugin's podspec
+# force-loads it into the plugin's framework, where dart:ffi finds its
+# functions (DynamicLibrary.process()).
 build_ios() {
-  local out="$PDF_DIR/ios/Frameworks" build="$PDF_DIR/rust/target" target
-  local sim="$PDF_DIR/rust/target/ios-sim-universal"
-  echo "==> pdf: iOS (device + simulator XCFramework)"
-  (cd "$PDF_DIR/rust" && for target in "${IOS_TARGETS[@]}"; do cargo build -p pdf_ffi --release --target "$target"; done)
-  mkdir -p "$sim"
+  local kind="$1" dir lib name out sim target
+  dir="$(package_dir "$kind")"
+  lib="lib${kind}_ffi.a"
+  name="$(echo "${kind:0:1}" | tr '[:lower:]' '[:upper:]')${kind:1}Ffi"
+  out="$dir/ios/Frameworks"
+  sim="$dir/rust/target/ios-sim-universal"
+  set_profile "$kind"
+  echo "==> $kind: iOS (device + simulator XCFramework)"
+  for target in "${IOS_TARGETS[@]}"; do
+    (cd "$dir/rust" && cargo build -p "${kind}_ffi" $KIND_FLAG --target "$target") || return 1
+  done
+  mkdir -p "$sim" "$out"
   lipo -create \
-    "$build/aarch64-apple-ios-sim/release/libpdf_ffi.a" \
-    "$build/x86_64-apple-ios/release/libpdf_ffi.a" \
-    -output "$sim/libpdf_ffi.a"
-  rm -rf "$out/PdfFfi.xcframework"
-  mkdir -p "$out"
+    "$dir/rust/target/aarch64-apple-ios-sim/$KIND_DIR/$lib" \
+    "$dir/rust/target/x86_64-apple-ios/$KIND_DIR/$lib" \
+    -output "$sim/$lib" || return 1
+  rm -rf "$out/$name.xcframework"
   xcodebuild -create-xcframework \
-    -library "$build/aarch64-apple-ios/release/libpdf_ffi.a" \
-    -library "$sim/libpdf_ffi.a" \
-    -output "$out/PdfFfi.xcframework"
-  echo "Done: $out/PdfFfi.xcframework"
+    -library "$dir/rust/target/aarch64-apple-ios/$KIND_DIR/$lib" \
+    -library "$sim/$lib" \
+    -output "$out/$name.xcframework" || return 1
+  echo "Done: $out/$name.xcframework"
 }
 
 # For flutter test on this machine: a Mac builds its dylibs (the PDF engine's
@@ -485,13 +495,7 @@ for platform in "${PLATFORMS[@]}"; do
   case "$platform" in
     android) run_each build_android ${TASKS[@]+"${TASKS[@]}"} || FAILED=1 ;;
     macos) run_each build_macos ${TASKS[@]+"${TASKS[@]}"} || FAILED=1 ;;
-    ios)
-      if [[ $WITH_PDF -eq 1 ]]; then
-        build_ios || FAILED=1
-      else
-        echo "Only the PDF engine has an iOS library; add --with-pdf to rebuild it."
-      fi
-      ;;
+    ios) run_each build_ios ${TASKS[@]+"${TASKS[@]}"} || FAILED=1 ;;
     host) run_each build_host ${HOST_TASKS[@]+"${HOST_TASKS[@]}"} || FAILED=1 ;;
     test) run_each test_one doc_common ${TASKS[@]+"${TASKS[@]}"} || FAILED=1 ;;
     fuzz)

@@ -9,6 +9,8 @@ import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../ai/doc_tools.dart';
+import '../config/features.dart';
 import '../models/doc_kind.dart';
 import '../models/office_template.dart';
 import '../providers/theme_provider.dart';
@@ -24,6 +26,8 @@ import '../widgets/desktop_shortcuts.dart';
 import '../widgets/sheet/named_function_dialog.dart';
 import '../widgets/import_details.dart';
 import '../widgets/office_chart.dart';
+import '../widgets/ask_ai.dart';
+import '../widgets/reopenable_document.dart';
 import '../widgets/sheet/sheet_grid.dart';
 import '../widgets/sheet/sheet_grid_data.dart';
 import 'archive_screen.dart';
@@ -51,13 +55,17 @@ class _EnterCommits extends TextInputFormatter {
 ///
 /// The engine keeps everything it does not edit (charts, pivot tables,
 /// macros, comments) and recalculates only the formulas an edit affects.
-class SheetEditorScreen extends StatefulWidget {
+///
+/// The "Ask AI" button asks the AI about the workbook. When the AI changes
+/// it, the editor opens it again in place ([ReopenableDocument]).
+class SheetEditorScreen extends StatelessWidget {
   const SheetEditorScreen({
     super.key,
     required this.path,
     this.title,
     this.isNew = false,
     this.template,
+    this.sourceRange,
   });
 
   /// The file. For a new workbook, where its first save goes.
@@ -67,9 +75,41 @@ class SheetEditorScreen extends StatefulWidget {
   /// Start a new, empty workbook instead of reading [path].
   final bool isNew;
   final OfficeTemplate? template;
+  final String? sourceRange;
 
   @override
-  State<SheetEditorScreen> createState() => _SheetEditorScreenState();
+  Widget build(BuildContext context) => ReopenableDocument(
+    path: path,
+    // Opened again, the file exists even if it began as a new workbook;
+    // the name given stays while the file stays where it was.
+    builder: (path, reopened) => _SheetEditor(
+      path: path,
+      title: path == this.path ? title : null,
+      isNew: isNew && !reopened,
+      template: template,
+      sourceRange: sourceRange,
+    ),
+  );
+}
+
+/// The editor itself, built again when the file is opened again.
+class _SheetEditor extends StatefulWidget {
+  const _SheetEditor({
+    required this.path,
+    this.title,
+    this.isNew = false,
+    this.template,
+    this.sourceRange,
+  });
+
+  final String path;
+  final String? title;
+  final bool isNew;
+  final OfficeTemplate? template;
+  final String? sourceRange;
+
+  @override
+  State<_SheetEditor> createState() => _SheetEditorScreenState();
 }
 
 enum _UnsavedChoice { save, discard }
@@ -84,7 +124,7 @@ SheetDateOrder deviceDateOrder() {
   };
 }
 
-class _SheetEditorScreenState extends State<SheetEditorScreen> {
+class _SheetEditorScreenState extends State<_SheetEditor> {
   static const Color _accent = Color(0xFF21A366);
 
   SheetBook? _book;
@@ -197,6 +237,11 @@ class _SheetEditorScreenState extends State<SheetEditorScreen> {
       _refreshInfo();
       _showSheet(_info!.active);
       setState(() => _loading = false);
+      if (widget.sourceRange case final source?) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _showSourceRange(source);
+        });
+      }
       final warnings = _info!.warnings;
       if (warnings.isNotEmpty) _snack(warnings.first);
       if (!widget.isNew) _startDraft(found, restore);
@@ -1276,6 +1321,23 @@ class _SheetEditorScreenState extends State<SheetEditorScreen> {
     _loadDetail();
   }
 
+  Future<void> _showSourceRange(String label) async {
+    final split = label.lastIndexOf('!');
+    if (split < 1) return;
+    final sheet = _info!.sheets.indexWhere(
+      (s) => s.name == label.substring(0, split),
+    );
+    final refs = label.substring(split + 1).split(':');
+    final start = DocHelperTools.parseA1(refs.first);
+    final end = DocHelperTools.parseA1(refs.last);
+    if (sheet < 0 || start == null || end == null) return;
+    await _switchSheet(sheet);
+    if (!mounted) return;
+    _grid.selectRange(CellRange(start.row, start.col, end.row, end.col));
+    _ensureVisible();
+    _loadDetail();
+  }
+
   // ------------------------------------------------------------------ find
 
   void _runFind() {
@@ -1512,6 +1574,16 @@ class _SheetEditorScreenState extends State<SheetEditorScreen> {
       _book != null && !_busy && !_saving &&
       (_dirty || _editing || _neverSaved ||
           (_info != null && _convertedPath == null && _savesAsNewFile));
+  /// Ask the AI about this workbook. It reads and edits the saved file, so
+  /// changes (and a new workbook) are saved first; when it changes the
+  /// file, the editor opens it again to show its edits.
+  Future<void> _askAi() => askAiAboutDocument(
+    context,
+    path: () => _workingPath,
+    onSheetSource: _showSourceRange,
+    unsaved: _dirty || _neverSaved,
+    save: _save,
+  );
 
   Future<bool> _save() async {
     if (_book == null || _saving) return false;
@@ -1861,7 +1933,22 @@ class _SheetEditorScreenState extends State<SheetEditorScreen> {
           child: Column(
             children: [
               // A chart needs room for both rows of its narrow toolbar.
-              Expanded(child: SizedBox(height: chart ? 160 : 80, child: content)),
+              Expanded(
+                child: SizedBox(
+                  height: chart ? 160 : 80,
+                  // Over the grid, not the toolbar and sheet tabs below it.
+                  child: AskAiOverlay(
+                    visible:
+                        Features.ai &&
+                        widget.sourceRange == null &&
+                        !_editing &&
+                        !_busy &&
+                        !_saving,
+                    onPressed: _askAi,
+                    child: content,
+                  ),
+                ),
+              ),
               if (_status.isNotEmpty)
                 Container(
                   width: double.infinity,

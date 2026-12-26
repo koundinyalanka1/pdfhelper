@@ -67,9 +67,10 @@ lands. Phase 10 (hardening and release) works through the batches in
     wave 2; that stays for new files such as exports.
   - Formats that cannot be written back are saved as their modern
     equivalent, and the app says so.
-- **AI features are deferred, not abandoned.** `Features.ai` in
-  `lib/config/features.dart` is `false`. Keep that code compiling and
-  tested; do not delete it.
+- **The on-device AI is on.** `Features.ai` in `lib/config/features.dart`
+  has been `true` since 2026-11-29, and the assistant's chat opens from the
+  one floating button over every tab. Keep its code compiling and tested;
+  only the owner decides to hide it again or delete it.
 - When working on the owner's Mac, device checks go on the emulator
   `pdfhelper_api36_16kb` rather than his phones.
 

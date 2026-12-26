@@ -636,6 +636,23 @@ inside each engine on `main` first (one plain sentence each, see
   modify all file types). Verified on `A:\gemma4_e2b`: `eval_loss = 0.5237`,
   `87.58%` token accuracy, and **25/25** live eval checks passing on
   `stage1_merged_bf16`, ready for `.litertlm` export and app integration.
+- **One AI button (2026-11-30):** the home screen floats one
+  button over every tab that opens the AI assistant's chat; on Scan it
+  sits just above the camera controls (`ConvertScreen.floatingButton`).
+  Files' New or import moved from its floating button into the one menu
+  at the end of its bar, with Search, list or grid, Look for new files
+  and sorting.
+  Still to check on the emulator: the button's place on each tab, and on
+  Scan at the largest text size.
+- **AI on document screens, formatted answers, chat history (2026-11-30):** an "Ask AI" button over the PDF viewer and the four
+  editors (`lib/widgets/ask_ai.dart`); unsaved changes are saved first,
+  and an editor opens its file again in place when the AI changed it
+  (`lib/widgets/reopenable_document.dart`). Answers are drawn from their
+  Markdown (`lib/widgets/chat_markdown.dart`). Chats are kept in the
+  app's support folder (`lib/ai/ai_chat_store.dart`) and reopened from
+  "Previous chats" (`lib/screens/ai_chats_screen.dart`), carrying on with
+  a recap of earlier turns. Still to check on the emulator: the button's
+  place on each editor, and a reopened chat's answers with Gemma loaded.
 
 ## What to do next, in order
 
@@ -670,7 +687,7 @@ and making the tests' expected paths separator-neutral so the suite runs
 on Windows.
 
 **Left for the owner:** choose the `versionCode` and bump to 4.0.0; make a
-signed release build on the Mac; rebuild the macOS and iOS PDF binaries;
+signed release build on the Mac; rebuild the macOS PDF binary;
 the device rounds (emulator `pdfhelper_api36_16kb`, API 24, 28 and 29, a
 32-bit phone, his father's phone); open saved files in real Office; host
 the privacy policy and submit the All-files-access declaration; review
@@ -727,8 +744,7 @@ items 1 and 2 are now done in the working tree.
    binaries are current (rebuilt 2026-10-18).
 4. **Device rounds on the owner's Mac** ("Needs the owner's Mac, an
    emulator or a phone" in [PHASE10_PLAN.md](PHASE10_PLAN.md)): rebuild the
-   PDF engine's macOS dylib and iOS XCFramework (last built 2026-10-13,
-   before phase 8 and wave 1); open every kind of file on the emulator
+   PDF engine's macOS dylib; open every kind of file on the emulator
    `pdfhelper_api36_16kb`; saving in place; process death; memory;
    TalkBack; saved files in real Office.
 5. **Owner decisions** ("Owner decisions" in
@@ -775,10 +791,89 @@ push each batch as it passed; that does not carry over.
   others cached. Two agents at a time suited 4 CPUs. Check `df -h /`
   before big builds.
 
+## Ask AI from scans and citations (2026-12-03)
+
+Ask AI can index recognized text from the PDF viewer or its existing OCR
+cache. For an image-only PDF, **Recognize text and ask** reads the original
+in memory. Chat OCR also becomes available to Find in the current viewer.
+The usual viewer action still lets the reader explicitly keep OCR for later.
+The visible page accompanies questions. **Explain this selection** on the
+PDF selection toolbar sends the selected words from their actual page.
+
+PDF citation chips return to the page and highlight a quoted passage with
+Find. Sheet chips show the sheet name and cell range and select that range.
+New chats can suggest questions about forms, notices, slides and workbooks.
+The Rust scanner-index render regression compares a synthetic image-only
+page with its correctly indexed counterpart pixel for pixel.
+
+The Nandyal scan was recognized and indexed locally. The targeted Flutter
+checks cover recognition from chat, highlighting its citation, the selection
+toolbar, and worksheet range navigation. The Android smoke test is
+`integration_test/document_ai_test.dart`. It uses the selected Gemma model
+or the local bundle specified with `--dart-define=DOCHELPER_TEST_MODEL_PATH`.
+On the 16 KB API 36 emulator, Gemma answered the 317-rupee fee question
+from page 1 and the August 19 follow-up from page 2. LiteRT used the CPU
+after GPU initialization failed. The regular debug APK passed the native
+library alignment check for all three Android ABIs.
+
+## Questions from the document viewer (2026-12-02)
+
+Ask AI sends cited excerpts from the open document with each conversational
+request. General questions sample the document, specific questions retrieve
+matches, and a follow-up can retrieve the previous question's subject.
+An in-place AI edit refreshes the index before the next question or summary.
+The built-in reader also handles the overview suggestions without keyword
+matches. Image-only PDFs still need a searchable text layer.
+
+With the native libraries loaded, 39 AI and viewer tests passed. One optional
+model-bundle check was skipped. The tests exercise the built-in reader and
+inspect the messages sent to a recording tool-capable model. Live Gemma
+inference on a device is still outstanding.
+
+## Scanned PDF opening (2026-12-02)
+
+The PDF engine now reads full cross-reference tables that start at 1
+but include the reserved object-zero row. Each live object's header must
+confirm the shifted number. This kept the Nandyal form's page image
+from being discarded. Its original page rendered pixel-for-pixel like a
+copy with the index corrected. The engine was rebuilt for Android, iOS
+and macOS. The debug APK passed the Android native packaging check.
+
+The supplied PDF opened with visible content in a Flutter viewer test.
+The two regression tests and 20 existing viewer tests passed. The PDF Rust workspace
+had 577 passes and four failures. All four also failed on the original
+engine revision. The designated Android emulator was unavailable on this Mac.
+
+## iPhone build and checks (2026-11-30)
+
+On the Mac, run `bash scripts/build_libs.sh ios --with-pdf` to build all
+six Rust XCFrameworks, then `flutter pub get`. CocoaPods links each engine
+into its own dynamic plugin framework. The current Flutter SDK warns that
+these six plugins will need Swift Package Manager support in a future release.
+
+- All six tests in `integration_test/engines_test.dart` passed on the
+  iPhone 18 Pro simulator (iOS 27.2). Repeat with
+  `flutter test integration_test/engines_test.dart -d <simulator-id>`.
+- The simulator opened a text file and a DOCX handed to the running app.
+  A CSV launched the closed app directly into the sheet editor. External
+  files are copied into DocHelper's Documents folder. Importing two CSVs
+  with the same name preserved both contents, with the second numbered (2).
+- `flutter build ios --release --no-codesign` produced an arm64
+  `build/ios/iphoneos/Runner.app`. The executable links all six engine
+  frameworks and their Dart binding symbols are present in the release build.
+
+The committed simulator `libpdf_ffi.a` has its debug information removed
+(`strip -S`): with it the file is 153 MB, over GitHub's 100 MB limit. Do
+the same after each iOS rebuild of the PDF engine, before committing.
+
 ## Not checked yet
 
-- Nothing has run on a phone or emulator since phase 2 (no KVM on the
-  cloud machine). Every "confirm on device" item in the plan is open.
+- **Physical iPhone.** Sign and run the device build, check imports from
+  iCloud Drive, and exercise AI model download and inference under device
+  memory pressure. The app has no increased-memory-limit entitlement.
+  Release setup still includes the iOS Firebase configuration,
+  production AdMob IDs and the app privacy manifest.
+- The Android emulator and phone checks in the phase 10 plan remain open.
 - No signed release build; the release smoke test with an AdMob test
   device is open.
 - Draft autosave and crash recovery (PLAN §4.7) work in the text, Word,

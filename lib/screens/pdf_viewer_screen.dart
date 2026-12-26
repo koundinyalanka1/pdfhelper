@@ -24,6 +24,7 @@ import '../services/recognized_text_store.dart';
 import '../utils/error_logger.dart';
 import '../utils/file_naming.dart';
 import '../widgets/password_prompt.dart';
+import '../widgets/ask_ai.dart';
 import '../widgets/banner_ad_widget.dart';
 import '../widgets/device_pixel_snap.dart';
 import '../widgets/pdf_name_dialog.dart';
@@ -55,6 +56,9 @@ class PdfViewerScreen extends StatefulWidget {
     this.title,
     this.password = '',
     this.recordRecent = true,
+    this.sourcePage,
+    this.sourceQuote,
+    this.sourceText,
   });
 
   final String pdfPath;
@@ -64,6 +68,9 @@ class PdfViewerScreen extends StatefulWidget {
   /// False for a preview made on the fly (a document's page view), which
   /// does not belong in Recent.
   final bool recordRecent;
+  final int? sourcePage;
+  final String? sourceQuote;
+  final RecognizedText? sourceText;
 
   @override
   State<PdfViewerScreen> createState() => _PdfViewerScreenState();
@@ -442,7 +449,15 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
         });
         _createSearch(count);
         unawaited(_loadPageRatios());
-        unawaited(_loadRecognizedText());
+        if (widget.sourceText case final text?) _useRecognizedText(text);
+        if (widget.sourcePage case final page?) {
+          if (widget.sourceText == null) await _loadRecognizedText();
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _showPdfSource(page, widget.sourceQuote ?? '');
+          });
+        } else {
+          unawaited(_loadRecognizedText());
+        }
         return;
       } on PdfException catch (e) {
         if (!mounted) return;
@@ -637,6 +652,21 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
       ),
     );
     if (!mounted || target == null || !_scrollController.hasClients) return;
+    _moveToPage(target);
+  }
+
+  void _showPdfSource(int page, String quote) {
+    if (!mounted || !_scrollController.hasClients || _totalPages == 0) return;
+    final target = page.clamp(1, _totalPages);
+    _moveToPage(target);
+    if (quote.isNotEmpty) {
+      _findText.text = quote;
+      setState(() => _finding = true);
+      _search?.search(quote, startPage: target - 1, onlyPage: true);
+    }
+  }
+
+  void _moveToPage(int target) {
     _textSelectionController.clear();
     _resetZoom();
     double offset = 0;
@@ -1406,6 +1436,20 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
     await _load();
   }
 
+  /// Ask the AI about this PDF. Its PDF tools write new files, so the one
+  /// shown here is never changed under the viewer.
+  Future<void> _askAi({int? pageIndex, String? selection}) =>
+      askAiAboutDocument(
+        context,
+        path: () => widget.pdfPath,
+        password: _password,
+        visiblePage: pageIndex ?? _currentPage - 1,
+        selection: selection,
+        recognized: _recognized.isEmpty ? null : _recognized,
+        onRecognized: _useRecognizedText,
+        onPdfSource: _showPdfSource,
+      );
+
   @override
   Widget build(BuildContext context) {
     _colors = AppColors.of(context);
@@ -1436,7 +1480,20 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
               Expanded(
                 child: Stack(
                   children: [
-                    Positioned.fill(child: _buildBody()),
+                    Positioned.fill(
+                      // Not while finding or selecting text, whose bars and
+                      // handles it could cover.
+                      child: AskAiOverlay(
+                        visible:
+                            Features.ai &&
+                            widget.sourcePage == null &&
+                            search == null &&
+                            _totalPages > 0 &&
+                            !_textSelectionController.hasSelection,
+                        onPressed: _askAi,
+                        child: _buildBody(),
+                      ),
+                    ),
                     if (search != null)
                       Positioned(
                         top: 0,
@@ -1880,6 +1937,9 @@ class _PdfViewerScreenState extends State<PdfViewerScreen>
                   zoomSettled: _zoomSettled,
                   viewport: _viewportRect,
                   textSelectionController: _textSelectionController,
+                  onExplainSelection: Features.ai
+                      ? (text) => _askAi(pageIndex: index, selection: text)
+                      : null,
                   search: _search,
                   recognizedText: _recognized.pages[index]?.layout,
                   // Recorded without a rebuild: the page resizes itself, and the
@@ -1928,6 +1988,7 @@ class _PageView extends StatefulWidget {
     required this.onAspectRatio,
     required this.onWarnings,
     required this.textSelectionController,
+    this.onExplainSelection,
     required this.onNoText,
     required this.onSelectMissingText,
     this.search,
@@ -1963,6 +2024,7 @@ class _PageView extends StatefulWidget {
   final ValueChanged<double> onAspectRatio;
   final ValueChanged<List<String>> onWarnings;
   final PdfTextSelectionController textSelectionController;
+  final ValueChanged<String>? onExplainSelection;
 
   /// Matches to highlight on this page. The page finds its own in the text
   /// layout it already holds for selection.
@@ -2105,6 +2167,7 @@ class _PageViewState extends State<_PageView> {
         layout: layout,
         enabled: true,
         controller: widget.textSelectionController,
+        onExplainSelection: widget.onExplainSelection,
         child: page,
       );
     }

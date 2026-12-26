@@ -426,10 +426,10 @@ change.
 - **Data safety:** handled by verified saves, backups and round-trip tests.
 - **App size.** Four more native libraries and the bundled fonts. Size is
    tracked per library.
-- **iOS.** Several Rust static libraries cannot be linked into one iOS
-   binary, because their standard-library symbols clash. iOS needs an
-   umbrella static library that combines the FFI crates. The libraries stay
-   separate in source and on Android.
+- **iOS.** CocoaPods force-loads each Rust static library into its own
+   dynamic plugin framework. All six load together on the iPhone simulator.
+   Migrating the plugins to Swift Package Manager must preserve this
+   separation and keep the exported functions visible to Dart.
 
 ## 8. Phase 3 design notes (spreadsheet engine)
 
@@ -1456,6 +1456,91 @@ match:
     and verified with `scripts/check_android_native.py` (6 engines, 3 ABIs,
     16 KB alignment).
 
+- **2026-11-30 (one AI button over every tab).**
+  - The home screen floats one button over all four tabs that opens the
+    AI assistant's chat (`AiScreen` with no document). Scan's camera
+    controls fill the bottom of that tab, so `ConvertScreen` places the
+    button just above them (`floatingButton`). The tabs have no floating
+    buttons of their own: Files' New or import moved to its bar, and
+    later into the Files menu (below).
+    Lists leave `HomeTabs.fabClearance` (96 dp) under their last item.
+  - Checked, with the engines loaded: the home, Files, PDF Tools and scan
+    camera screen tests and the Scan, Settings and Files-chip
+    accessibility tests (115 pass). A new home test fails if the button
+    keeps the default hero tag. Not yet tried on the emulator.
+
+- **2026-11-30 (AI on document screens, formatted answers, chat history).**
+  - An "Ask AI" button floats over the PDF viewer and the Word, sheet,
+    slide and text editors (`AskAiOverlay` and `askAiAboutDocument` in
+    `lib/widgets/ask_ai.dart`), over the page rather than the toolbars,
+    and hidden while editing, typing or saving. The AI reads and edits the
+    saved file, so unsaved changes are saved first, when the user agrees.
+    When the AI changed the file, the editor opens it again in place
+    (`ReopenableDocument`): each editor's public class now builds a
+    private one that can be built afresh, so the route, and whoever waits
+    on it, stays.
+  - Answers are drawn from their Markdown by the text engine's reader
+    (`ChatMarkdown`), keeping the model's line breaks; Copy gives plain
+    text without `#` and `**`.
+  - Chats are kept on the phone (`AiChatStore`: `ai_chats/` in the app's
+    support folder, the newest 200) and listed under "Previous chats"
+    (`AiChatsScreen`). A chat opened again carries on with a recap of its
+    earlier turns in front of the next message (`AiService.withRecap`):
+    the plugin's history replay sends `.litertlm` turns as one message.
+  - Checked, with the engines loaded: 28 new tests (formatting, the chat
+    store and recap, the chat screen, the button on the text editor,
+    including the reopen), and the existing suites of every screen
+    changed: 272 passed, 2 skipped. The 2 that failed, in
+    `pdf_viewer_ocr_test.dart`, failed the same way before this change:
+    "Ask AI" in the PDF viewer's More actions sheet had pushed "Recognize
+    text (OCR)" below the test's window, so the test now scrolls to it.
+    Not yet tried on the emulator.
+
+- **2026-11-30 (the Files menu, the AI button's look).**
+  - The Files bar keeps its title and one menu at its end: New or import,
+    Search, list or grid, Look for new files, and the order of the files,
+    ticked. While searching, the close button shows beside it.
+  - The AI button reads "AI" with a drawn sparkle, on a violet orb in a
+    glowing ring of blue, cyan, violet and magenta (`AiFab`). The word
+    sits on one colour: a gradient under it fails the text-contrast check.
+    It does not move, so screens still settle.
+  - Checked, with the engines loaded: the Files, home and Ask AI tests and
+    the editors', Scan's and filter chips' accessibility tests (146), then
+    the editor, PDF viewer, router and AI suites (142).
+
+- **2026-11-30 (AI wording and models; iPhone reviewed).**
+  - The chat says "Local", not "Offline", while web search is off. The
+    AI models screen no longer offers the stock Gemma 4 E2B from Hugging
+    Face; one already downloaded still shows, to use or delete.
+  - Reviewed gaps in the iPhone build ahead of the simulator work below.
+
+- **2026-11-30 (iPhone build and document opening).** All six engines ship
+  for device and simulator. Six engine integration tests passed on the
+  iPhone 18 Pro simulator. The running app opened TXT and DOCX files, and
+  a CSV launched the closed app directly into the spreadsheet editor.
+  Importing a second CSV of the same name preserved both files. The
+  unsigned arm64 release build links all six frameworks. Build commands
+  and physical-device checks are in the handoff's iPhone section.
+
+- **2026-12-02 (scanned PDFs).** Fixed a blank-page bug in scanners' PDFs
+  whose cross-reference table starts one row too high. The reported form
+  renders identically to a copy with its index corrected. Rebuilt the PDF
+  libraries for all three platforms and verified the Android debug APK.
+
+- **2026-12-02 (AI document questions).** Suggested and typed questions in
+  document chat now send cited passages to Gemma, with retrieval for
+  follow-ups and refreshed text after in-place tool edits. Overview
+  suggestions also work with the built-in reader. Regression checks cover
+  PDF questions, Telugu retrieval, edits and the chat screen.
+
+- **2026-12-03 (Ask AI from the viewer).** Added OCR from chat, reuse of
+  recognized pages, selected text and visible-page context, PDF passage
+  highlighting, sheet and cell-range citations, and document-specific
+  prompts. Added a pixel comparison for a shifted scanner index and a
+  live Android Gemma fee and deadline check. Both answers and their sources
+  passed on the 16 KB API 36 emulator using the CPU backend. The original
+  Nandyal form also passed OCR and page indexing.
+
 ## State at hand-off (2026-10-19)
 
 - **Code.** Wave 1 and everything before it is committed and pushed: the
@@ -1639,8 +1724,8 @@ submodule on `main`, then the gitlink with the app's files and PLAN.md.
    a file with a JPEG and a HEIC photo; Extract all with nested folders on
    Android 10+ and 9; Make a ZIP), then every kind of file, saving in
    place, process death, memory and TalkBack; rebuild the PDF engine's
-   macOS dylib and iOS XCFramework (`bash scripts/build_pdf_core.sh ios
-   macos`); check saved files in real Office.
+   macOS dylib (`bash scripts/build_libs.sh macos --only pdf`); check
+   saved files in real Office.
 5. **Owner decisions** (defaults proposed in the plan; Crashlytics NDK,
    the privacy-policy draft and the proposed defaults were approved on
    2026-10-19): the new version

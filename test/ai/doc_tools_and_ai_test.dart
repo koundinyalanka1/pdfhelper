@@ -344,7 +344,9 @@ void main() {
       expect(find.byType(CircularProgressIndicator), findsNothing);
       expect(find.text('DocHelper Gemma 4 E2B (Recommended)'), findsOneWidget);
       expect(find.text('Download DocHelper Gemma 4 E2B'), findsOneWidget);
-      expect(find.text('Download Base Gemma 4 E2B'), findsOneWidget);
+      // The stock model from Hugging Face is no longer offered.
+      expect(find.text('Download Base Gemma 4 E2B'), findsNothing);
+      expect(find.textContaining('Hugging Face'), findsNothing);
       expect(AiRuntime.liteRtLm.extensions, contains('litertlm'));
 
       // Verify URL download button (below fold in default viewport) & dialog.

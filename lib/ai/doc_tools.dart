@@ -40,8 +40,9 @@ class DocHelperTools {
       'when web search tools are available.\n'
       'Rules:\n'
       '- Always reply in the same language the user used unless asked otherwise.\n'
-      '- Never invent file paths or document contents. If you need a path, call list_files '
-      'first; if you need contents, call read_document or search_document first.\n'
+      '- Use the supplied path and excerpts for the open document. Use list_files to locate '
+      'other files and read_document or search_document for missing evidence. '
+      'Never invent file paths or document contents.\n'
       '- Before editing a specific Word paragraph or slide shape, read the document first '
       'to get its exact id.\n'
       '- Report tool results clearly, including the saved file path and any warnings.';
@@ -409,6 +410,7 @@ class DocHelperTools {
     ConfirmDocumentChange? confirmEdit,
     bool Function()? isCurrent,
     String saveLocation = 'Downloads',
+    AiExport? activePdf,
   }) async {
     try {
       _EditRequest? request;
@@ -450,11 +452,13 @@ class DocHelperTools {
           args,
           activeDocumentPath: activeDocumentPath,
           activePassword: activePassword,
+          activePdf: activePdf,
         ),
         'search_document' => await _searchDocument(
           args,
           activeDocumentPath: activeDocumentPath,
           activePassword: activePassword,
+          activePdf: activePdf,
         ),
         'word_edit' => await _wordEdit(
           args,
@@ -762,6 +766,7 @@ class DocHelperTools {
     Map<String, dynamic> args, {
     String? activeDocumentPath,
     String activePassword = '',
+    AiExport? activePdf,
   }) async {
     final path = await _resolvePathAsync(args, activeDocumentPath);
     if (path == null) {
@@ -784,10 +789,9 @@ class DocHelperTools {
             'error': 'Native PDF engine is unavailable.',
           };
         }
-        final export = await PdfCoreService.exportForAi(
-          path,
-          password: activePassword,
-        );
+        final export = path == activeDocumentPath && activePdf != null
+            ? activePdf
+            : await PdfCoreService.exportForAi(path, password: activePassword);
         final range = export.pageCount > 0
             ? _parseRange(pageRange, export.pageCount)
             : null;
@@ -1062,6 +1066,7 @@ class DocHelperTools {
     Map<String, dynamic> args, {
     String? activeDocumentPath,
     String activePassword = '',
+    AiExport? activePdf,
   }) async {
     final path = await _resolvePathAsync(args, activeDocumentPath);
     final query = _str(args['query']) ?? '';
@@ -1128,10 +1133,9 @@ class DocHelperTools {
           doc.close();
         }
       case DocKind.pdf:
-        final export = await PdfCoreService.exportForAi(
-          path,
-          password: activePassword,
-        );
+        final export = path == activeDocumentPath && activePdf != null
+            ? activePdf
+            : await PdfCoreService.exportForAi(path, password: activePassword);
         final needle = matchCase ? query : query.toLowerCase();
         final hits = <Map<String, dynamic>>[];
         for (final c in export.chunks) {

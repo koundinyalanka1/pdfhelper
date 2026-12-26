@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 
+import '../config/features.dart';
 import '../models/home_tabs.dart';
 import '../providers/theme_provider.dart';
+import '../widgets/ask_ai.dart';
 import '../widgets/banner_ad_widget.dart';
 import '../widgets/lazy_indexed_stack.dart';
+import 'ai_screen.dart';
 import 'convert_screen.dart';
 import 'library_screen.dart';
 import 'merge_pdf_screen.dart';
@@ -18,6 +21,9 @@ export '../models/home_tabs.dart';
 /// The tabs are the four *places* in the app. Everything you do to a document
 /// is a route pushed over them, which is why merge and split no longer sit in
 /// the bar — see [DocHandoff].
+///
+/// One floating button, the same on every tab, opens the AI assistant. The
+/// tabs have no floating buttons of their own.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key, this.initialTab = HomeTabs.files});
 
@@ -80,6 +86,21 @@ class _HomeScreenState extends State<HomeScreen> {
     if (mounted) setState(() => _filesVisitToken++);
   }
 
+  /// Opens the AI assistant's chat. It opens without a document, so it can
+  /// find, make and edit files itself; asking about one particular file
+  /// stays in that file's menu ("Ask AI").
+  void _openAi() {
+    Navigator.push<void>(
+      context,
+      MaterialPageRoute(builder: (_) => const AiScreen()),
+    );
+  }
+
+  /// The floating button over every tab. The Scaffold floats it, except on
+  /// Scan: the camera's controls fill the bottom of that tab, so Scan places
+  /// it just above them.
+  Widget _buildAiButton() => AiFab(tooltip: 'AI Assistant', onPressed: _openAi);
+
   Widget _buildScreen(int index) {
     switch (index) {
       case HomeTabs.files:
@@ -96,7 +117,10 @@ class _HomeScreenState extends State<HomeScreen> {
           onSendTo: _openHandoff,
         );
       case HomeTabs.scan:
-        return ConvertScreen(isActive: _currentIndex == HomeTabs.scan);
+        return ConvertScreen(
+          isActive: _currentIndex == HomeTabs.scan,
+          floatingButton: Features.ai ? _buildAiButton() : null,
+        );
       case HomeTabs.settings:
         return const SettingsScreen();
       default:
@@ -125,6 +149,9 @@ class _HomeScreenState extends State<HomeScreen> {
           itemCount: HomeTabs.count,
           itemBuilder: _buildScreen,
         ),
+        floatingActionButton: Features.ai && _currentIndex != HomeTabs.scan
+            ? _buildAiButton()
+            : null,
         bottomNavigationBar: SafeArea(
           top: false,
           child: Column(

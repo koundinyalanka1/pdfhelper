@@ -16,7 +16,10 @@ import '../utils/format_utils.dart';
 /// - Import a locally exported `.litertlm` file (with chunked progress &
 ///   container validation)
 /// - Download a `.litertlm` directly from a custom HTTPS/LAN URL
-/// - Optional fallback download of stock Gemma 4 E2B from Hugging Face.
+///
+/// The stock Gemma 4 E2B from Hugging Face is no longer offered for
+/// download; one already downloaded still shows in the list, to use or
+/// delete.
 class AiModelsScreen extends StatefulWidget {
   const AiModelsScreen({super.key});
 
@@ -24,7 +27,7 @@ class AiModelsScreen extends StatefulWidget {
   State<AiModelsScreen> createState() => _AiModelsScreenState();
 }
 
-enum _DownloadTarget { none, docHelper, customUrl, baseGemma }
+enum _DownloadTarget { none, docHelper, customUrl }
 
 class _AiModelsScreenState extends State<AiModelsScreen> {
   static const Color _accent = Color(0xFF7C4DFF);
@@ -93,9 +96,6 @@ class _AiModelsScreenState extends State<AiModelsScreen> {
     return null;
   }
 
-  bool get _hasBaseGemma4 =>
-      _models.any((m) => m.id == LiteRtGemmaRuntime.gemma4E2bModelId);
-
   bool get _hasDocHelperUpdate {
     final installed = _installedDocHelperModel;
     if (installed == null || !_docHelperRelease.hasDownloadUrl) return false;
@@ -131,39 +131,6 @@ class _AiModelsScreenState extends State<AiModelsScreen> {
       );
       await _load();
       if (mounted) _snack('${release.name} downloaded and activated');
-    } on AiException catch (e) {
-      if (mounted) _snack(e.message);
-    } catch (e) {
-      if (mounted) _snack('Download failed: $e');
-    } finally {
-      if (mounted) {
-        setState(() {
-          _downloadTarget = _DownloadTarget.none;
-          _downloadStage = '';
-          _cancelToken = null;
-        });
-      }
-    }
-  }
-
-  Future<void> _downloadBaseGemma4() async {
-    if (_isDownloading) return;
-    final cancel = CancelToken();
-    setState(() {
-      _downloadTarget = _DownloadTarget.baseGemma;
-      _downloadProgress = 0;
-      _downloadStage = 'Downloading base Gemma 4 E2B…';
-      _cancelToken = cancel;
-    });
-    try {
-      await AiModelStore.instance.downloadGemma4E2b(
-        cancelToken: cancel,
-        onProgress: (p) {
-          if (mounted) setState(() => _downloadProgress = p);
-        },
-      );
-      await _load();
-      if (mounted) _snack('Base Gemma 4 E2B downloaded and activated');
     } on AiException catch (e) {
       if (mounted) _snack(e.message);
     } catch (e) {
@@ -346,10 +313,6 @@ class _AiModelsScreenState extends State<AiModelsScreen> {
                   _buildActiveCustomDownloadCard(),
                   const SizedBox(height: 14),
                 ],
-                if (!_hasBaseGemma4) ...[
-                  _buildBaseGemma4Card(),
-                  const SizedBox(height: 16),
-                ],
                 ..._models.map(_buildModelTile),
                 const SizedBox(height: 16),
                 OutlinedButton.icon(
@@ -416,8 +379,9 @@ class _AiModelsScreenState extends State<AiModelsScreen> {
             child: Text(
               'DocHelper AI runs Gemma 4 E2B directly on your phone (Android & '
               'iOS) via Google LiteRT-LM. Document reading, summarizing, and '
-              'creating/editing files use DocHelper\'s Rust engines completely '
-              'offline; web search only runs when you switch it on.',
+              'creating/editing files use DocHelper\'s Rust engines, all '
+              'locally on the phone; web search only runs when you switch '
+              'it on.',
               style: TextStyle(color: _colors.textSecondary, fontSize: 12.5),
             ),
           ),
@@ -529,62 +493,6 @@ class _AiModelsScreenState extends State<AiModelsScreen> {
         label: _downloadStage.isNotEmpty
             ? _downloadStage
             : 'Downloading custom .litertlm…',
-      ),
-    );
-  }
-
-  Widget _buildBaseGemma4Card() {
-    final gemma = LiteRtGemmaRuntime.gemma4E2bDescriptor;
-    final downloading = _downloadTarget == _DownloadTarget.baseGemma;
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: _colors.cardBackground,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: _colors.divider),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.memory_rounded, color: _colors.textSecondary, size: 20),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  'Gemma 4 E2B (Base · Hugging Face)',
-                  style: TextStyle(
-                    color: _colors.textPrimary,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'Stock Apache 2.0 Gemma 4 E2B · ${formatFileSize(gemma.sizeBytes)} · '
-            'General fallback without DocHelper fine-tuning',
-            style: TextStyle(color: _colors.textSecondary, fontSize: 12),
-          ),
-          const SizedBox(height: 10),
-          if (downloading)
-            _buildDownloadProgressBar(
-              label: 'Downloading Base Gemma 4 E2B…',
-            )
-          else
-            OutlinedButton.icon(
-              onPressed: _isDownloading ? null : _downloadBaseGemma4,
-              icon: const Icon(Icons.download_rounded, size: 17),
-              label: const Text('Download Base Gemma 4 E2B'),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: _accent,
-                side: BorderSide(color: _accent.withValues(alpha: 0.6)),
-                minimumSize: const Size.fromHeight(40),
-              ),
-            ),
-        ],
       ),
     );
   }

@@ -12,6 +12,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../config/features.dart';
 import '../models/doc_kind.dart';
 import '../models/office_template.dart';
 import '../providers/theme_provider.dart';
@@ -26,6 +27,8 @@ import '../utils/format_utils.dart';
 import '../utils/readable_color.dart';
 import '../widgets/desktop_shortcuts.dart';
 import '../widgets/import_details.dart';
+import '../widgets/ask_ai.dart';
+import '../widgets/reopenable_document.dart';
 import '../widgets/word/doc_blocks.dart';
 import '../widgets/word/doc_style.dart';
 import '../widgets/word/para_controller.dart';
@@ -38,7 +41,10 @@ import 'pdf_viewer_screen.dart';
 /// The text reflows to the screen like a phone word processor's mobile
 /// view. Tapping a paragraph edits it; everything the engine does not show
 /// (headers, footers, comments, shapes, fields) stays in the file as it was.
-class DocumentEditorScreen extends StatefulWidget {
+///
+/// The "Ask AI" button asks the AI about the document. When the AI changes
+/// it, the editor opens it again in place ([ReopenableDocument]).
+class DocumentEditorScreen extends StatelessWidget {
   const DocumentEditorScreen({
     super.key,
     required this.path,
@@ -56,12 +62,40 @@ class DocumentEditorScreen extends StatefulWidget {
   final OfficeTemplate? template;
 
   @override
-  State<DocumentEditorScreen> createState() => _DocumentEditorScreenState();
+  Widget build(BuildContext context) => ReopenableDocument(
+    path: path,
+    // Opened again, the file exists even if it began as a new document;
+    // the name given stays while the file stays where it was.
+    builder: (path, reopened) => _DocumentEditor(
+      path: path,
+      title: path == this.path ? title : null,
+      isNew: isNew && !reopened,
+      template: template,
+    ),
+  );
+}
+
+/// The editor itself, built again when the file is opened again.
+class _DocumentEditor extends StatefulWidget {
+  const _DocumentEditor({
+    required this.path,
+    this.title,
+    this.isNew = false,
+    this.template,
+  });
+
+  final String path;
+  final String? title;
+  final bool isNew;
+  final OfficeTemplate? template;
+
+  @override
+  State<_DocumentEditor> createState() => _DocumentEditorScreenState();
 }
 
 enum _UnsavedChoice { save, discard }
 
-class _DocumentEditorScreenState extends State<DocumentEditorScreen> {
+class _DocumentEditorScreenState extends State<_DocumentEditor> {
   static const Color _accent = Color(0xFF2B579A);
 
   /// Word's dark blue reads on white but not on the dark theme's cards:
@@ -947,6 +981,16 @@ class _DocumentEditorScreenState extends State<DocumentEditorScreen> {
 
   // ---------------------------------------------------------------- saving
 
+  /// Ask the AI about this document. It reads and edits the saved file, so
+  /// changes (and a new document) are saved first; when it changes the
+  /// file, the editor opens it again to show its edits.
+  Future<void> _askAi() => askAiAboutDocument(
+    context,
+    path: () => _workingPath,
+    unsaved: _dirty || _neverSaved,
+    save: _save,
+  );
+
   /// Save, clearing the recovery copy once the file is written.
   bool get _canSave =>
       _doc != null && !_saving &&
@@ -1370,7 +1414,19 @@ class _DocumentEditorScreenState extends State<DocumentEditorScreen> {
         child: Scaffold(
           backgroundColor: _colors.background,
           appBar: _buildAppBar(),
-          body: SafeArea(top: false, child: _buildBody()),
+          body: SafeArea(
+            top: false,
+            // Not while a paragraph is edited: its toolbar is at the bottom.
+            child: AskAiOverlay(
+              visible: Features.ai &&
+                  _doc != null &&
+                  _ctrl == null &&
+                  !_busy &&
+                  !_saving,
+              onPressed: _askAi,
+              child: _buildBody(),
+            ),
+          ),
         ),
       ),
     );

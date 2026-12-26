@@ -106,6 +106,19 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('the selection toolbar asks about the selected word', (
+    tester,
+  ) async {
+    await PdfCoreService.probe();
+    await open(tester);
+    await tester.longPressAt(firstWord(tester));
+    await tester.pump();
+    await tester.tap(find.byTooltip('Explain this selection'));
+    await flush(tester, rounds: 40);
+    expect(find.text('Explain this selection.'), findsOneWidget);
+    expect(find.widgetWithText(ActionChip, 'p. 1'), findsOneWidget);
+  });
+
   testWidgets('Back exits text selection before leaving the document', (
     tester,
   ) async {

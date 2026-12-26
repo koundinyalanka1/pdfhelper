@@ -47,12 +47,18 @@ class _DocumentIntentListenerState extends State<DocumentIntentListener> {
       // A delivery can arrive after main() consumed the cold-start intent but
       // before this stream subscribed. Native storage keeps it until consumed.
       WidgetsBinding.instance.addPostFrameCallback((_) => _queuePendingPdf());
+    } else if (Platform.isIOS) {
+      // iOS announces a file handed over while the app runs; one that
+      // launched it waits natively until asked for, as on Android.
+      IntentService.listenForOpenedDocuments(_queuePendingPdf);
+      WidgetsBinding.instance.addPostFrameCallback((_) => _queuePendingPdf());
     }
   }
 
   @override
   void dispose() {
     _intentSubscription?.cancel();
+    if (Platform.isIOS) IntentService.listenForOpenedDocuments(null);
     super.dispose();
   }
 

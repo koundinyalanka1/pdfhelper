@@ -79,6 +79,7 @@ class ExtractiveModel implements LocalAiModel {
   /// rest of the text, then return the best ones in original order.
   static String summarize(String text, {int maxSentences = 5}) {
     final sentences = splitSentences(text);
+    if (sentences.isEmpty) return text.trim();
     if (sentences.length <= maxSentences) return sentences.join(' ');
 
     final tokenized = sentences.map(tokenize).toList();

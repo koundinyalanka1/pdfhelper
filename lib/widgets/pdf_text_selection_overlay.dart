@@ -62,6 +62,7 @@ class PdfTextSelectionOverlay extends StatefulWidget {
     required this.child,
     this.controller,
     this.onSelectionChanged,
+    this.onExplainSelection,
   });
 
   final PdfPageTextLayout layout;
@@ -69,6 +70,7 @@ class PdfTextSelectionOverlay extends StatefulWidget {
   final Widget child;
   final PdfTextSelectionController? controller;
   final ValueChanged<bool>? onSelectionChanged;
+  final ValueChanged<String>? onExplainSelection;
 
   @override
   State<PdfTextSelectionOverlay> createState() =>
@@ -443,6 +445,18 @@ class _PdfTextSelectionOverlayState extends State<PdfTextSelectionOverlay> {
               ),
               child: const Text('Select all'),
             ),
+            if (widget.onExplainSelection case final explain?)
+              IconButton(
+                tooltip: 'Explain this selection',
+                icon: const Icon(Icons.auto_awesome, size: 18),
+                onPressed: () {
+                  final range = _selection;
+                  if (range == null) return;
+                  final text = widget.layout.text.substring(range.start, range.end);
+                  _clear();
+                  explain(text);
+                },
+              ),
             IconButton(
               tooltip: 'Clear selection',
               onPressed: _clear,

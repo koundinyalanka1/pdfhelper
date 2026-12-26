@@ -1,8 +1,12 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pdfhelper/ai/litert_ai_model.dart';
+import 'package:pdfhelper/config/features.dart';
 import 'package:pdfhelper/providers/theme_provider.dart';
+import 'package:pdfhelper/screens/ai_screen.dart';
 import 'package:pdfhelper/screens/home_screen.dart';
 import 'package:pdfhelper/screens/library_screen.dart';
 import 'package:pdfhelper/screens/settings_screen.dart';
@@ -136,4 +140,77 @@ void main() {
     expect(find.byType(ToolsScreen), findsOneWidget);
     expect(find.byType(LibraryScreen, skipOffstage: false), findsNothing);
   });
+
+  testWidgets('one AI button floats over every tab and opens the assistant', (
+    tester,
+  ) async {
+    // A phone's width, where Scan's Pages button reaches the corner the
+    // Scaffold floats the button in.
+    tester.view.physicalSize = const Size(1080, 1920);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+
+    // A phone whose camera cannot be reached, as in the Scan tab's own
+    // tests: the tab shows its controls without a preview.
+    const camera = MethodChannel('plugins.flutter.io/camera');
+    const permissions = MethodChannel(
+      'flutter.baseflow.com/permissions/methods',
+    );
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(permissions, (_) async => 1);
+    messenger.setMockMethodCallHandler(camera, (call) async {
+      if (call.method == 'availableCameras') return <Object>[];
+      return null;
+    });
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(camera, null);
+      messenger.setMockMethodCallHandler(permissions, null);
+    });
+
+    // The chat starts on the built-in model: tests have no native runtime.
+    LiteRtGemmaRuntime.availableOverride = false;
+    addTearDown(() => LiteRtGemmaRuntime.availableOverride = null);
+
+    await tester.pumpWidget(app());
+    await flush(tester, rounds: 20);
+
+    final button = find.byTooltip('AI Assistant');
+    for (final tab in ['PDF Tools', 'Scan', 'Settings', 'Files']) {
+      await tester.tap(find.text(tab));
+      await flush(tester);
+      expect(find.byType(FloatingActionButton), findsOneWidget, reason: tab);
+      expect(button, findsOneWidget, reason: tab);
+      // Labelled with the word, not an icon.
+      expect(
+        find.descendant(
+          of: find.byType(FloatingActionButton),
+          matching: find.text('AI'),
+        ),
+        findsOneWidget,
+        reason: tab,
+      );
+
+      if (tab == 'Scan') {
+        // Above the camera's controls rather than over the Pages button.
+        final pages = find
+            .ancestor(
+              of: find.text('Pages'),
+              matching: find.byType(GestureDetector),
+            )
+            .first;
+        expect(
+          tester.getRect(button).bottom,
+          lessThanOrEqualTo(tester.getRect(pages).top),
+        );
+      }
+    }
+
+    // Scan's copy of the button is parked in the tab stack now. The chat
+    // still opens: two heroes with one tag would fail Flutter's check here.
+    await tester.tap(button);
+    await flush(tester, rounds: 20);
+    expect(find.byType(AiScreen), findsOneWidget);
+    expect(find.text('DocHelper AI'), findsOneWidget);
+  }, skip: !Features.ai);
 }

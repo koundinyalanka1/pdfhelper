@@ -290,7 +290,7 @@ class PdfDocumentSearch extends ChangeNotifier {
   /// Start over with [query], reading pages from [startPage] on and wrapping
   /// round to the beginning. The first match on [startPage] or after it
   /// becomes current.
-  void search(String query, {int startPage = 0}) {
+  void search(String query, {int startPage = 0, bool onlyPage = false}) {
     _reset();
     if (_fold(query).text.isEmpty || pageCount == 0) {
       notifyListeners();
@@ -304,7 +304,7 @@ class PdfDocumentSearch extends ChangeNotifier {
     _from = (page: start, index: -1);
     _step = 1;
     notifyListeners();
-    unawaited(_run(_generation, query, start));
+    unawaited(_run(_generation, query, start, onlyPage));
   }
 
   /// Move to the following match, wrapping from the last to the first.
@@ -343,13 +343,19 @@ class PdfDocumentSearch extends ChangeNotifier {
     _step = 0;
   }
 
-  Future<void> _run(int generation, String query, int start) async {
+  Future<void> _run(
+    int generation,
+    String query,
+    int start,
+    bool onlyPage,
+  ) async {
     final index = await (_index ??= _readIndex());
     if (generation != _generation) return;
     final needle = _foldCompact(query);
     for (var i = 0; i < pageCount; i++) {
       final page = (start + i) % pageCount;
-      if (index == null || index[page].contains(needle)) {
+      if ((!onlyPage || page == start) &&
+          (index == null || index[page].contains(needle))) {
         _queue.add(page);
       } else {
         _pages[page] = _PageMatches.none;

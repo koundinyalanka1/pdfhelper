@@ -11,6 +11,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../config/features.dart';
 import '../models/doc_kind.dart';
 import '../models/office_template.dart';
 import '../providers/theme_provider.dart';
@@ -25,6 +26,8 @@ import '../utils/format_utils.dart';
 import '../widgets/desktop_shortcuts.dart';
 import '../widgets/import_details.dart';
 import '../widgets/office_chart.dart';
+import '../widgets/ask_ai.dart';
+import '../widgets/reopenable_document.dart';
 import '../widgets/slide/slide_images.dart';
 import '../widgets/slide/slide_painter.dart';
 import 'archive_screen.dart';
@@ -32,7 +35,10 @@ import 'slide_show_screen.dart';
 
 /// Opens, edits and saves a presentation: the slide large, a strip of
 /// slides below it, and tools for the slide or the selected shape.
-class SlideEditorScreen extends StatefulWidget {
+///
+/// The "Ask AI" button asks the AI about the presentation. When the AI
+/// changes it, the editor opens it again in place ([ReopenableDocument]).
+class SlideEditorScreen extends StatelessWidget {
   const SlideEditorScreen({
     super.key,
     required this.path,
@@ -50,7 +56,35 @@ class SlideEditorScreen extends StatefulWidget {
   final OfficeTemplate? template;
 
   @override
-  State<SlideEditorScreen> createState() => _SlideEditorScreenState();
+  Widget build(BuildContext context) => ReopenableDocument(
+    path: path,
+    // Opened again, the file exists even if it began as a new presentation;
+    // the name given stays while the file stays where it was.
+    builder: (path, reopened) => _SlideEditor(
+      path: path,
+      title: path == this.path ? title : null,
+      isNew: isNew && !reopened,
+      template: template,
+    ),
+  );
+}
+
+/// The editor itself, built again when the file is opened again.
+class _SlideEditor extends StatefulWidget {
+  const _SlideEditor({
+    required this.path,
+    this.title,
+    this.isNew = false,
+    this.template,
+  });
+
+  final String path;
+  final String? title;
+  final bool isNew;
+  final OfficeTemplate? template;
+
+  @override
+  State<_SlideEditor> createState() => _SlideEditorScreenState();
 }
 
 enum _UnsavedChoice { save, discard }
@@ -131,7 +165,7 @@ const _textColors = <int>[
   0x4472C4,
 ];
 
-class _SlideEditorScreenState extends State<SlideEditorScreen> {
+class _SlideEditorScreenState extends State<_SlideEditor> {
   SlideDeck? _deck;
   SlideDeckInfo? _info;
   SlideImageCache? _images;
@@ -1212,6 +1246,15 @@ class _SlideEditorScreenState extends State<SlideEditorScreen> {
       _deck != null && !_saving &&
       (_dirty || _neverSaved ||
           (_info != null && _convertedPath == null && _savesAsNewFile));
+  /// Ask the AI about this presentation. It reads and edits the saved
+  /// file, so changes (and a new presentation) are saved first; when it
+  /// changes the file, the editor opens it again to show its edits.
+  Future<void> _askAi() => askAiAboutDocument(
+    context,
+    path: () => _workingPath,
+    unsaved: _dirty || _neverSaved,
+    save: _save,
+  );
 
   Future<bool> _save() async {
     if (_deck == null || _saving) return false;
@@ -1598,7 +1641,15 @@ class _SlideEditorScreenState extends State<SlideEditorScreen> {
     final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
     return Column(
       children: [
-        Expanded(child: _buildStage()),
+        Expanded(
+          // Over the slide, not the notes, strip and tools below it; not
+          // while a shape is selected, whose handles it could cover.
+          child: AskAiOverlay(
+            visible: Features.ai && _selected == null && !_saving,
+            onPressed: _askAi,
+            child: _buildStage(),
+          ),
+        ),
         if (!keyboard && _count > 0) _buildNotesBar(),
         if (!keyboard) _buildStrip(),
         _buildToolbar(),

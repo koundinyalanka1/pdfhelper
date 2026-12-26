@@ -549,6 +549,7 @@ class PdfCoreService {
 /// One paragraph-aware chunk of document text, with the pages it came from.
 class AiChunk {
   const AiChunk({
+    this.sourceLabel,
     required this.id,
     required this.pageStart,
     required this.pageEnd,
@@ -572,9 +573,13 @@ class AiChunk {
   final String text;
 
   /// `p. 4` or `pp. 4–6`, 1-based, for citations in answers.
-  String get citation => pageStart == pageEnd
-      ? 'p. ${pageStart + 1}'
-      : 'pp. ${pageStart + 1}–${pageEnd + 1}';
+  final String? sourceLabel;
+
+  String get citation =>
+      sourceLabel ??
+      (pageStart == pageEnd
+          ? 'p. ${pageStart + 1}'
+          : 'pp. ${pageStart + 1}–${pageEnd + 1}');
 }
 
 /// Parsed `PdfCore.exportForAi` document.
@@ -616,9 +621,8 @@ class AiExport {
   final List<String> pages;
   final List<AiChunk> chunks;
 
-  /// `true` when the PDF has no extractable text layer (scan-only document) —
-  /// the point where OCR would have to step in.
-  bool get hasTextLayer => chunks.any((c) => c.text.trim().length > 20);
+  /// Whether any passage contains readable text, including a short label.
+  bool get hasTextLayer => chunks.any((c) => c.text.trim().isNotEmpty);
 
   int get totalChars => pages.fold(0, (sum, p) => sum + p.length);
 }

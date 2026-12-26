@@ -72,6 +72,9 @@ class LibraryScreen extends StatefulWidget {
   State<LibraryScreen> createState() => _LibraryScreenState();
 }
 
+/// What the Files menu does, besides choosing the order.
+enum _FilesAction { add, search, view, rescan }
+
 class _LibraryScreenState extends State<LibraryScreen>
     with AutomaticKeepAliveClientMixin, WidgetsBindingObserver {
   @override
@@ -1228,12 +1231,8 @@ class _LibraryScreenState extends State<LibraryScreen>
           ],
         ),
       ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _showAddSheet,
-        backgroundColor: _accent,
-        tooltip: 'New or import',
-        child: const Icon(Icons.add_rounded, color: Colors.white, size: 28),
-      ),
+      // No floating button here: the home screen floats one over every tab,
+      // the AI assistant's. New or import is in the app bar.
     );
   }
 
@@ -1267,71 +1266,132 @@ class _LibraryScreenState extends State<LibraryScreen>
               ],
             ),
       actions: [
-        IconButton(
-          tooltip: _isSearching ? 'Close search' : 'Search',
-          icon: Icon(
-            _isSearching ? Icons.close_rounded : Icons.search_rounded,
-            color: _colors.textPrimary,
+        if (_isSearching)
+          IconButton(
+            tooltip: 'Close search',
+            icon: Icon(Icons.close_rounded, color: _colors.textPrimary),
+            onPressed: _closeSearch,
           ),
-          onPressed: () => setState(() {
-            _isSearching = !_isSearching;
-            if (!_isSearching) {
-              _query = '';
-              _searchController.clear();
-            }
-          }),
-        ),
-        IconButton(
-          tooltip: _isGrid ? 'List view' : 'Grid view',
-          icon: Icon(
-            _isGrid ? Icons.view_list_rounded : Icons.grid_view_rounded,
-            color: _colors.textPrimary,
-          ),
-          onPressed: () async {
-            setState(() => _isGrid = !_isGrid);
-            final prefs = await SharedPreferences.getInstance();
-            await prefs.setBool(_viewModeKey, _isGrid);
-          },
-        ),
-        _isScanning
-            ? Padding(
-                padding: const EdgeInsets.all(14),
-                child: SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: _colors.textPrimary,
-                    semanticsLabel: 'Looking for files',
-                  ),
-                ),
-              )
-            : IconButton(
-                tooltip: 'Look for new files',
-                icon: Icon(Icons.refresh_rounded, color: _colors.textPrimary),
-                onPressed: _rescan,
-              ),
-        PopupMenuButton<LibrarySort>(
-          tooltip: 'Sort',
-          icon: Icon(Icons.sort_rounded, color: _colors.textPrimary),
-          color: _colors.cardBackground,
-          initialValue: _sort,
-          onSelected: (value) async {
-            setState(() => _sort = value);
-            final prefs = await SharedPreferences.getInstance();
-            await prefs.setInt(_sortKey, value.index);
-          },
-          itemBuilder: (_) => [
-            for (final option in LibrarySort.values)
-              PopupMenuItem(
-                value: option,
-                child: Text(
-                  option.label,
-                  style: TextStyle(color: _colors.textPrimary),
-                ),
-              ),
+        _buildMenu(),
+      ],
+    );
+  }
+
+  void _closeSearch() => setState(() {
+    _isSearching = false;
+    _query = '';
+    _searchController.clear();
+  });
+
+  Future<void> _toggleView() async {
+    setState(() => _isGrid = !_isGrid);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_viewModeKey, _isGrid);
+  }
+
+  Future<void> _sortBy(LibrarySort sort) async {
+    setState(() => _sort = sort);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_sortKey, sort.index);
+  }
+
+  /// Everything the bar offers, in one menu at its end: new or import,
+  /// search, list or grid, looking again, and the order of the files. The
+  /// list below shows its own progress while it looks.
+  Widget _buildMenu() {
+    PopupMenuItem<Object> action(
+      _FilesAction value,
+      IconData icon,
+      String label, {
+      bool enabled = true,
+    }) {
+      final ink = enabled ? _colors.textPrimary : _colors.textTertiary;
+      return PopupMenuItem<Object>(
+        value: value,
+        enabled: enabled,
+        child: Row(
+          children: [
+            Icon(icon, size: 21, color: enabled ? _accent : ink),
+            const SizedBox(width: 14),
+            Flexible(
+              child: Text(label, style: TextStyle(color: ink)),
+            ),
           ],
         ),
+      );
+    }
+
+    return PopupMenuButton<Object>(
+      tooltip: 'Menu',
+      icon: Icon(Icons.more_vert_rounded, color: _colors.textPrimary),
+      color: _colors.cardBackground,
+      onSelected: (choice) {
+        switch (choice) {
+          case _FilesAction.add:
+            _showAddSheet();
+          case _FilesAction.search:
+            setState(() => _isSearching = true);
+          case _FilesAction.view:
+            _toggleView();
+          case _FilesAction.rescan:
+            _rescan();
+          case final LibrarySort sort:
+            _sortBy(sort);
+        }
+      },
+      itemBuilder: (_) => [
+        action(_FilesAction.add, Icons.add_rounded, 'New or import'),
+        if (!_isSearching)
+          action(_FilesAction.search, Icons.search_rounded, 'Search'),
+        action(
+          _FilesAction.view,
+          _isGrid ? Icons.view_list_rounded : Icons.grid_view_rounded,
+          _isGrid ? 'List view' : 'Grid view',
+        ),
+        action(
+          _FilesAction.rescan,
+          Icons.refresh_rounded,
+          _isScanning ? 'Looking for files…' : 'Look for new files',
+          enabled: !_isScanning,
+        ),
+        const PopupMenuDivider(),
+        PopupMenuItem<Object>(
+          enabled: false,
+          height: 32,
+          child: Text(
+            'Sort by',
+            style: TextStyle(
+              color: _colors.textSecondary,
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+        for (final option in LibrarySort.values)
+          PopupMenuItem<Object>(
+            value: option,
+            child: Semantics(
+              checked: option == _sort,
+              inMutuallyExclusiveGroup: true,
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 21,
+                    child: option == _sort
+                        ? Icon(Icons.check_rounded, size: 21, color: _accent)
+                        : null,
+                  ),
+                  const SizedBox(width: 14),
+                  Flexible(
+                    child: Text(
+                      option.label,
+                      style: TextStyle(color: _colors.textPrimary),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
       ],
     );
   }
@@ -1553,7 +1613,7 @@ class _LibraryScreenState extends State<LibraryScreen>
         // Target ~160dp tiles, so a phone gets 2-3 columns and a tablet more.
         final columns = (constraints.maxWidth / 170).floor().clamp(2, 6);
         return GridView.builder(
-          padding: const EdgeInsets.fromLTRB(12, 4, 12, 96),
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, HomeTabs.fabClearance),
           physics: const AlwaysScrollableScrollPhysics(),
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: columns,
@@ -1577,7 +1637,7 @@ class _LibraryScreenState extends State<LibraryScreen>
 
   Widget _buildList(List<LibraryEntry> entries) {
     return ListView.separated(
-      padding: const EdgeInsets.fromLTRB(12, 4, 12, 96),
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, HomeTabs.fabClearance),
       physics: const AlwaysScrollableScrollPhysics(),
       itemCount: entries.length,
       separatorBuilder: (_, _) => const SizedBox(height: 8),

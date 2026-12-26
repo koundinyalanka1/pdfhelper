@@ -9,6 +9,7 @@ import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../config/features.dart';
 import '../models/doc_kind.dart';
 import '../providers/theme_provider.dart';
 import '../services/desktop_files.dart';
@@ -19,8 +20,10 @@ import '../services/recent_files_service.dart';
 import '../utils/error_logger.dart';
 import '../utils/format_utils.dart';
 import '../widgets/desktop_shortcuts.dart';
+import '../widgets/ask_ai.dart';
 import '../widgets/json_tree_view.dart';
 import '../widgets/markup_view.dart';
+import '../widgets/reopenable_document.dart';
 
 /// Opens, edits and saves a plain-text file through the text engine
 /// (`flutter_text_core`).
@@ -32,7 +35,10 @@ import '../widgets/markup_view.dart';
 /// Markdown and HTML files can also be read as a page, and JSON as a tree.
 /// Markdown and HTML open that way; a button switches between the preview
 /// and the text.
-class TextEditorScreen extends StatefulWidget {
+///
+/// The "Ask AI" button asks the AI about the file. When the AI changes
+/// it, the editor opens it again in place ([ReopenableDocument]).
+class TextEditorScreen extends StatelessWidget {
   const TextEditorScreen({super.key, required this.path, this.title});
 
   final String path;
@@ -55,7 +61,23 @@ class TextEditorScreen extends StatefulWidget {
   static const int markdownPreviewLimit = 1000000;
 
   @override
-  State<TextEditorScreen> createState() => _TextEditorScreenState();
+  Widget build(BuildContext context) => ReopenableDocument(
+    path: path,
+    // The name given stays while the file stays where it was.
+    builder: (path, _) =>
+        _TextEditor(path: path, title: path == this.path ? title : null),
+  );
+}
+
+/// The editor itself, built again when the file is opened again.
+class _TextEditor extends StatefulWidget {
+  const _TextEditor({required this.path, this.title});
+
+  final String path;
+  final String? title;
+
+  @override
+  State<_TextEditor> createState() => _TextEditorScreenState();
 }
 
 enum _UnsavedChoice { save, discard }
@@ -65,7 +87,7 @@ enum _EncodingChoice { utf8, saveAnyway }
 /// How a file's text can be shown other than as text.
 enum _PreviewKind { markdown, html, json }
 
-class _TextEditorScreenState extends State<TextEditorScreen> {
+class _TextEditorScreenState extends State<_TextEditor> {
   static const _fontSizeKey = 'textEditor.fontSize';
   static const _pageSize = 200;
   static const Color _accent = Color(0xFF78909C);
@@ -380,6 +402,16 @@ class _TextEditorScreenState extends State<TextEditorScreen> {
     }
     return mounted;
   }
+
+  /// Ask the AI about this file. It reads and edits the saved file, so
+  /// changes are saved first; when it changes the file, the editor opens it
+  /// again to show its edits.
+  Future<void> _askAi() => askAiAboutDocument(
+    context,
+    path: () => _workingPath,
+    unsaved: _dirty,
+    save: _save,
+  );
 
   Future<bool> _save() async {
     if (_doc == null || _saving || _replacing) return false;
@@ -1277,23 +1309,27 @@ class _TextEditorScreenState extends State<TextEditorScreen> {
                       'look wrong, use "Fix garbled text" in the menu.',
           ),
         Expanded(
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              // Both stay built while the other shows, so the text's undo
-              // history and each one's place are there on coming back.
-              Visibility(
-                visible: !_previewing,
-                maintainState: true,
-                child: _readOnly ? _buildLines(info) : _buildEditor(),
-              ),
-              if (_previewing || _hasPreview)
+          child: AskAiOverlay(
+            visible: Features.ai && !_saving && !_replacing,
+            onPressed: _askAi,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                // Both stay built while the other shows, so the text's undo
+                // history and each one's place are there on coming back.
                 Visibility(
-                  visible: _previewing,
+                  visible: !_previewing,
                   maintainState: true,
-                  child: _buildPreview(),
+                  child: _readOnly ? _buildLines(info) : _buildEditor(),
                 ),
-            ],
+                if (_previewing || _hasPreview)
+                  Visibility(
+                    visible: _previewing,
+                    maintainState: true,
+                    child: _buildPreview(),
+                  ),
+              ],
+            ),
           ),
         ),
         if (!_previewing) _buildToolbar(),

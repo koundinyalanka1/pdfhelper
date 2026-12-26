@@ -104,6 +104,17 @@ void main() {
     await flush(tester, rounds: 25);
   }
 
+  /// Opens the Files menu, where the bar's actions are, and chooses [item].
+  /// Pumped by time: a scan it starts animates until it ends.
+  Future<void> fromMenu(WidgetTester tester, String item) async {
+    await tester.tap(find.byTooltip('Menu'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text(item));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+  }
+
   testWidgets('shows its chrome on the first frame', (tester) async {
     await tester.pumpWidget(app());
     await tester.pump();
@@ -113,8 +124,12 @@ void main() {
     expect(find.text('Recent'), findsOneWidget);
     expect(find.text('Starred'), findsOneWidget);
     expect(find.text('Created'), findsOneWidget);
-    expect(find.byIcon(Icons.search_rounded), findsOneWidget);
-    expect(find.byType(FloatingActionButton), findsOneWidget);
+    // The bar's actions are in one menu at its end.
+    expect(find.byTooltip('Menu'), findsOneWidget);
+    expect(find.byIcon(Icons.search_rounded), findsNothing);
+    // The one floating button is the home screen's (the AI assistant's),
+    // floated over every tab; the tab has none of its own.
+    expect(find.byType(FloatingActionButton), findsNothing);
   });
 
   testWidgets('lists the PDFs it finds', (tester) async {
@@ -147,16 +162,13 @@ void main() {
   ) async {
     seed('Before.pdf');
     await settle(tester);
-    final refresh = find.byTooltip('Look for new files');
-    expect(refresh, findsOneWidget);
-
     seed('Downloaded.pdf');
-    await tester.tap(refresh);
+    await fromMenu(tester, 'Look for new files');
     await flush(tester, rounds: 25);
     expect(find.text('Downloaded'), findsOneWidget);
     expect(find.text('Found 1 new file'), findsOneWidget);
 
-    await tester.tap(refresh);
+    await fromMenu(tester, 'Look for new files');
     await flush(tester, rounds: 25);
     expect(find.text('No new files found'), findsOneWidget);
   });
@@ -192,8 +204,7 @@ void main() {
     seed('Contract.pdf');
     await settle(tester);
 
-    await tester.tap(find.byIcon(Icons.search_rounded));
-    await tester.pump();
+    await fromMenu(tester, 'Search');
     await tester.enterText(find.byType(TextField), 'invo');
     await tester.pump();
 
@@ -206,8 +217,7 @@ void main() {
     seed('Contract.pdf');
     await settle(tester);
 
-    await tester.tap(find.byIcon(Icons.search_rounded));
-    await tester.pump();
+    await fromMenu(tester, 'Search');
     await tester.enterText(find.byType(TextField), 'invo');
     await tester.pump();
     expect(find.text('Contract'), findsNothing);
@@ -223,8 +233,7 @@ void main() {
     seed('Invoice.pdf');
     await settle(tester);
 
-    await tester.tap(find.byIcon(Icons.search_rounded));
-    await tester.pump();
+    await fromMenu(tester, 'Search');
     await tester.enterText(find.byType(TextField), 'zzzz');
     await tester.pump();
 
@@ -245,13 +254,11 @@ void main() {
     seed('Invoice.pdf');
     await settle(tester);
 
-    await tester.tap(find.byIcon(Icons.grid_view_rounded));
-    await tester.pump();
+    await fromMenu(tester, 'Grid view');
 
     expect(find.byType(GridView), findsOneWidget);
 
-    await tester.tap(find.byIcon(Icons.view_list_rounded));
-    await tester.pump();
+    await fromMenu(tester, 'List view');
 
     expect(find.byType(GridView), findsNothing);
     expect(find.byType(ListView), findsWidgets);
@@ -265,8 +272,7 @@ void main() {
     seed('Invoice.pdf');
     await settle(tester);
     // Choose the non-default, which is the case worth persisting.
-    await tester.tap(find.byIcon(Icons.grid_view_rounded));
-    await tester.pump();
+    await fromMenu(tester, 'Grid view');
     await tester.pump(const Duration(milliseconds: 50));
 
     // Rebuild from scratch, as a relaunch would.
@@ -395,16 +401,30 @@ void main() {
     );
   });
 
-  testWidgets('sort menu offers every option', (tester) async {
+  testWidgets('one menu holds every action and every order', (tester) async {
     seed('Invoice.pdf');
     await settle(tester);
 
-    await tester.tap(find.byIcon(Icons.sort_rounded));
+    await tester.tap(find.byTooltip('Menu'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Date modified'), findsOneWidget);
-    expect(find.text('Name'), findsOneWidget);
-    expect(find.text('Size'), findsOneWidget);
+    for (final item in [
+      'New or import',
+      'Search',
+      'Grid view',
+      'Look for new files',
+      'Sort by',
+      'Date modified',
+      'Name',
+      'Size',
+    ]) {
+      expect(find.text(item), findsOneWidget, reason: item);
+    }
+    // The order in use is ticked: newest first, until another is chosen.
+    expect(find.byIcon(Icons.check_rounded), findsOneWidget);
+    final tick = tester.getCenter(find.byIcon(Icons.check_rounded));
+    final current = tester.getCenter(find.text('Date modified'));
+    expect((tick.dy - current.dy).abs(), lessThan(4));
   });
 
   testWidgets('sorting by name reorders the list', (tester) async {
@@ -412,7 +432,7 @@ void main() {
     seed('Apple.pdf');
     await settle(tester);
 
-    await tester.tap(find.byIcon(Icons.sort_rounded));
+    await tester.tap(find.byTooltip('Menu'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Name'));
     await tester.pumpAndSettle();
@@ -693,7 +713,7 @@ void main() {
 
     testWidgets('a new note left empty is not kept', (tester) async {
       await settle(tester);
-      await tester.tap(find.byType(FloatingActionButton));
+      await fromMenu(tester, 'New or import');
       await tester.pumpAndSettle();
       await tester.tap(find.text('New text file'));
       await tester.pumpAndSettle();
@@ -723,7 +743,7 @@ void main() {
       tester,
     ) async {
       await settle(tester);
-      await tester.tap(find.byType(FloatingActionButton));
+      await fromMenu(tester, 'New or import');
       await tester.pumpAndSettle();
       expect(find.text('New text file'), findsOneWidget);
       expect(find.text('Import a file'), findsWidgets);
